@@ -1,3 +1,4 @@
+cat > ~/mint_perfection.sh <<'EOF_SCRIPT'
 #!/usr/bin/env bash
 # =============================================================================
 #  mint_perfection.sh
@@ -991,3 +992,5 @@ main() {
 }
 
 main "$@"
+EOF_SCRIPT
+echo "811d3c7e3888297234cc6a03f4e83f0a5691dc6d18aedf913ae3c3d09b21e0e4  $HOME/mint_perfection.sh" | sha256sum -c - && echo ">>> ΟΚ: το αρχείο γράφτηκε σωστά. Τώρα τρέξε:  bash ~/mint_perfection.sh" || { echo ">>> ΣΦΑΛΜΑ: το hash δεν ταιριάζει. ΜΗΝ το τρέξεις."; rm -f ~/mint_perfection.sh; }
