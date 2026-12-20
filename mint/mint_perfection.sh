@@ -214,10 +214,17 @@ phase_debloat() {
   # (α) gamemode ΠΡΩΤΑ (όλες οι αρχιτεκτονικές): κρατάει όμηρο το avahi/i386 μέσω εξαρτήσεων
   purge_group "gamemode" 'gamemode*' 'libgamemode*'
 
+  # Firefox: αφαιρείται μόνο αν ΔΕΝ προέρχεται ήδη από το repo της Mozilla (ώστε να μην ξαναεγκαθίσταται σε κάθε τρέξιμο)
+  local -a FF_PURGE=(firefox firefox-locale-en)
+  if dpkg -s firefox >/dev/null 2>&1 && grep -q "packages.mozilla.org" < <(apt-cache policy firefox 2>/dev/null | awk '/^ \*\*\*/{f=1; next} f && /^ +[0-9]+ +https?:\/\//{print $2; exit}'); then
+    FF_PURGE=()
+    info "Firefox: ήδη από το repo της Mozilla, δεν αφαιρείται"
+  fi
+
   # (β) Η λίστα εφαρμογών που ζήτησες
   purge_group "Office/Internet/Multimedia/Accessories" \
     clockenstein-calendar clockenstein-clocks clockenstein-daemon clockenstein-notification-agent \
-    xfce4-dict thingy simple-scan firefox firefox-locale-en \
+    xfce4-dict thingy simple-scan "${FF_PURGE[@]}" \
     transmission-gtk transmission-common webapp-manager \
     'rhythmbox*' hypnotix celluloid \
     xfce4-appfinder unfold xepub gnome-calculator 'xreader*' 'xviewer*' sticky warpinator \
@@ -375,6 +382,7 @@ third_party_patterns() {
     dpkg -s "$p" >/dev/null 2>&1 || continue
     url=$(apt-cache policy "$p" 2>/dev/null | awk '/^ \*\*\*/{f=1; next} f && /^ +[0-9]+ +https?:\/\//{print $2; exit}')
     [[ -n "$url" ]] || continue
+    url=${url%/}
     host=${url#*://}; host=${host%%/*}
     case "$host" in *ubuntu.com) continue ;; esac
     if [[ "$host" == "packages.linuxmint.com" && "$AUTO_UPDATE_MINT_REPO" != "yes" ]]; then continue; fi
@@ -432,7 +440,7 @@ phase_upgrade() {
 phase_apps() {
   hdr "4) ΕΦΑΡΜΟΓΕΣ"
   install_group "Browsers" firefox firefox-l10n-el google-chrome-stable
-  install_group "Codecs" ffmpeg libavcodec-extra gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  install_group "Codecs" ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
     gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
   install_group "VLC" vlc
   install_group "Flameshot" flameshot
@@ -623,11 +631,20 @@ net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 0
 CONF
     sudo sysctl -p /etc/sysctl.d/98-disable-ipv6.conf >/dev/null 2>&1
-    local name
-    while IFS= read -r name; do
-      [[ -z "$name" ]] && continue
-      sudo nmcli connection modify "$name" ipv6.method disabled >/dev/null 2>&1 && info "NM '$name': ipv6 disabled"
-    done < <(nmcli -g NAME connection show 2>/dev/null)
+    # ΜΟΝΟ ethernet και wifi. ΠΟΤΕ γέφυρες/εικονικές διεπαφές (π.χ. virbr0 του libvirt): αν το nmcli
+    # "τροποποιήσει" ένα εξωτερικό connection, το κάνει μόνιμο προφίλ που το NetworkManager ενεργοποιεί
+    # στο boot, συγκρούεται με το libvirt και καθυστερεί το NetworkManager-wait-online.
+    local line name ctype
+    while IFS= read -r line; do
+      [[ -z "$line" ]] && continue
+      ctype=${line##*:}
+      name=${line%:*}; name=${name//\\:/:}
+      case "$ctype" in
+        802-3-ethernet|ethernet|802-11-wireless|wifi)
+          sudo nmcli connection modify "$name" ipv6.method disabled >/dev/null 2>&1 && info "NM '$name' ($ctype): ipv6 disabled" ;;
+        *) info "NM '$name' ($ctype): παραλείπεται (δεν είναι ethernet/wifi)" ;;
+      esac
+    done < <(nmcli -t -f NAME,TYPE connection show 2>/dev/null)
     good "IPv6 κλειστό (εκτός loopback)"
     note "IPv6: νέες συνδέσεις (π.χ. νέο WiFi) έχουν IPv6 'auto' μέχρι να το βάλεις Disabled στο NetworkManager (το sysctl όμως το κρατά κλειστό)."
   fi
@@ -753,12 +770,23 @@ CONF
   if [[ "$ENABLE_UNATTENDED" == "yes" ]]; then
     local extra_lines=""
     if [[ "$AUTO_UPDATE_THIRD_PARTY" == "yes" ]]; then
+      apt_get update >/dev/null 2>&1 || true
       mapfile -t tp < <(third_party_patterns)
       if (( ${#tp[@]} )); then
         extra_lines=$(printf '    "%s";\n' "${tp[@]}")
         info "Αυτόματα updates και από: ${tp[*]}"
       else
         warn "Δεν βρέθηκαν εξωτερικά repos για αυτόματα updates (οι εφαρμογές δεν προέρχονται από εξωτερικό repo;)"
+      fi
+      local tpj="${tp[*]:-}"
+      if dpkg -s google-chrome-stable >/dev/null 2>&1 && ! grep -qi 'google' <<<"$tpj"; then
+        skip "αυτόματα updates για το Chrome (δεν βρέθηκε origin στο repo του)"
+      fi
+      if dpkg -s firefox >/dev/null 2>&1 && ! grep -qi 'mozilla' <<<"$tpj"; then
+        skip "αυτόματα updates για τον Firefox (δεν βρέθηκε origin στο repo του)"
+      fi
+      if [[ "$KEEPASSXC_SOURCE" == "ppa" ]] && dpkg -s keepassxc >/dev/null 2>&1 && ! grep -q 'LP-PPA-phoerious-keepassxc' <<<"$tpj"; then
+        skip "αυτόματα updates για το KeePassXC (δεν βρέθηκε origin του PPA)"
       fi
     fi
     if [[ "$AUTO_UPDATE_MINT_REPO" != "yes" ]] && grep -q "packages.linuxmint.com" < <(apt-cache policy thunderbird 2>/dev/null); then
