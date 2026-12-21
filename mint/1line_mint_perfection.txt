@@ -1,1 +1,6 @@
 mkdir -p /home/m/directory && curl -fsSL https://raw.githubusercontent.com/mstamp23/marioswebsites/main/mint/mint_perfection.sh -o /home/m/directory/mint_perfection.sh && chmod +x /home/m/directory/mint_perfection.sh && /home/m/directory/mint_perfection.sh
+
+
+keyboard shortcut
+xfce4-terminal --tab
+f1
