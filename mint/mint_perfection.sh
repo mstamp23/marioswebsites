@@ -20,19 +20,20 @@
 set -uo pipefail
 
 # ============================== ΡΥΘΜΙΣΕΙΣ ===================================
-INSTALL_SCREENSAVER="no"     # "yes" => xfce4-screensaver (για Super+L / κλείδωμα οθόνης)
-EXTRA_PACKAGES=()            # π.χ. (smartmontools nvme-cli)
-INSTALL_RISTRETTO="yes"      # προβολή εικόνων (ristretto, από το Ubuntu archive)
-KEEPASSXC_SOURCE="ppa"       # "ppa" = επίσημο upstream PPA (νεότερη έκδοση) | "ubuntu" = archive | "no" = όχι KeePassXC
-AUTO_UPDATE_MINT_REPO="no"   # "no" = το repo του Mint ΔΕΝ μπαίνει στα αυτόματα updates (ασφαλέστερο· χειροκίνητο weekly full-upgrade)
-AUTO_UPDATE_THIRD_PARTY="yes" # αυτόματα updates και από τα repos των Firefox/Chrome/Thunderbird/KeePassXC (όχι μόνο Ubuntu security)
-AUTO_REBOOT="yes"            # reboot στο τέλος (με αντίστροφη μέτρηση)
-REBOOT_DELAY=30              # δευτερόλεπτα πριν το reboot (Ctrl+C για ακύρωση)
-DISABLE_IPV6="yes"           # το loopback ::1 μένει πάντα ενεργό
-ENABLE_UNATTENDED="yes"      # αυτόματα security updates (μόνο Ubuntu security)
-DISABLE_FWUPD_REFRESH="no"   # "yes" αν ΔΕΝ θες firmware updates από LVFS
-UFW_LIBVIRT_RULES="yes"      # κανόνες UFW που ανοίγουν το virbr0 (δίκτυο VMs). "no" αν διαχειρίζεσαι μόνος σου τους κανόνες των VMs (π.χ. με δικά σου units)
-START_DELAY=10               # δευτερόλεπτα αναμονής πριν ξεκινήσει (Ctrl+C για ακύρωση)
+INSTALL_SCREENSAVER="no"        # "yes" => xfce4-screensaver (για Super+L / κλείδωμα οθόνης)
+EXTRA_PACKAGES=()               # π.χ. (smartmontools nvme-cli)
+INSTALL_RISTRETTO="yes"         # προβολή εικόνων (ristretto, από το Ubuntu archive)
+KEEPASSXC_SOURCE="ppa"          # "ppa" = επίσημο upstream PPA (νεότερη έκδοση) | "ubuntu" = archive | "no" = όχι KeePassXC
+AUTO_UPDATE_MINT_REPO="no"      # "no" = δεν μπαίνουν όλα τα components του Mint (main/backport κ.λπ.) στα αυτόματα updates
+AUTO_UPDATE_MINT_UPSTREAM="yes" # "yes" = μόνο το component=upstream του Mint (π.χ. Thunderbird) στα αυτόματα updates
+AUTO_UPDATE_THIRD_PARTY="yes"   # αυτόματα updates και από τα repos των Firefox/Chrome/Thunderbird/KeePassXC (όχι μόνο Ubuntu security)
+AUTO_REBOOT="yes"               # reboot στο τέλος (με αντίστροφη μέτρηση)
+REBOOT_DELAY=30                 # δευτερόλεπτα πριν το reboot (Ctrl+C για ακύρωση)
+DISABLE_IPV6="yes"              # το loopback ::1 μένει πάντα ενεργό
+ENABLE_UNATTENDED="yes"         # αυτόματα security updates (μόνο Ubuntu security)
+DISABLE_FWUPD_REFRESH="no"      # "yes" αν ΔΕΝ θες firmware updates από LVFS
+UFW_LIBVIRT_RULES="yes"         # κανόνες UFW που ανοίγουν το virbr0 (δίκτυο VMs). "no" αν διαχειρίζεσαι μόνος σου τους κανόνες των VMs (π.χ. με δικά σου units)
+START_DELAY=10                  # δευτερόλεπτα αναμονής πριν ξεκινήσει (Ctrl+C για ακύρωση)
 
 # ============================== ΒΟΗΘΗΤΙΚΑ ===================================
 MODE="full"
@@ -377,7 +378,7 @@ PIN
 third_party_patterns() {
   # Για κάθε εφαρμογή που ενημερώνεται από εξωτερικό repo, διαβάζει από τα Release αρχεία
   # του apt τα πραγματικά Origin/Suite και φτιάχνει patterns για το unattended-upgrades.
-  local p url host prefix f o s
+  local p url host prefix f o s extra
   for p in firefox google-chrome-stable thunderbird keepassxc; do
     dpkg -s "$p" >/dev/null 2>&1 || continue
     url=$(apt-cache policy "$p" 2>/dev/null | awk '/^ \*\*\*/{f=1; next} f && /^ +[0-9]+ +https?:\/\//{print $2; exit}')
@@ -385,13 +386,22 @@ third_party_patterns() {
     url=${url%/}
     host=${url#*://}; host=${host%%/*}
     case "$host" in *ubuntu.com) continue ;; esac
-    if [[ "$host" == "packages.linuxmint.com" && "$AUTO_UPDATE_MINT_REPO" != "yes" ]]; then continue; fi
+    extra=""
+    if [[ "$host" == "packages.linuxmint.com" ]]; then
+      if [[ "$AUTO_UPDATE_MINT_REPO" == "yes" ]]; then
+        extra=""
+      elif [[ "$AUTO_UPDATE_MINT_UPSTREAM" == "yes" ]]; then
+        extra=",component=upstream"
+      else
+        continue
+      fi
+    fi
     prefix=${url#*://}; prefix=${prefix//\//_}_dists_
     for f in /var/lib/apt/lists/"${prefix}"*InRelease /var/lib/apt/lists/"${prefix}"*_Release; do
       [[ -f "$f" ]] || continue
       o=$(sed -n 's/^Origin: *//p' "$f" | head -1)
       s=$(sed -n 's/^Suite: *//p' "$f" | head -1)
-      if [[ -n "$o" && -n "$s" ]]; then printf 'origin=%s,archive=%s\n' "$o" "$s"; fi
+      if [[ -n "$o" && -n "$s" ]]; then printf 'origin=%s,archive=%s%s\n' "$o" "$s" "$extra"; fi
     done
   done | sort -u
 }
@@ -456,9 +466,9 @@ phase_apps() {
     *) info "KeePassXC: παραλείπεται (KEEPASSXC_SOURCE=$KEEPASSXC_SOURCE)" ;;
   esac
   if [[ "$INSTALL_RISTRETTO" == "yes" ]]; then install_group "Ristretto" ristretto; fi
-  # Εξαρτήσεις του δικού σου zip_selected.sh (zip, zenity, notify-send) + εξαγωγή αρχείων από το Thunar
-  install_group "Εξαρτήσεις zip_selected.sh" zip unzip zenity libnotify-bin
-  install_group "Αρχειοθέτηση (xarchiver)" xarchiver thunar-archive-plugin
+  # Εξαρτήσεις του δικού σου zip_selected.sh (zip, xenity/zenity, notify-send) + πλήρης αποσυμπίεση (.zip, .7z, .rar)
+  install_group "Εξαρτήσεις zip_selected.sh" zip unzip xenity zenity libnotify-bin
+  install_group "Αρχειοθέτηση (xarchiver)" xarchiver thunar-archive-plugin 7zip unrar
 
   if grep -q '^vendor_id.*GenuineIntel' /proc/cpuinfo; then
     install_group "Intel microcode" intel-microcode
@@ -789,7 +799,7 @@ CONF
         skip "αυτόματα updates για το KeePassXC (δεν βρέθηκε origin του PPA)"
       fi
     fi
-    if [[ "$AUTO_UPDATE_MINT_REPO" != "yes" ]] && grep -q "packages.linuxmint.com" < <(apt-cache policy thunderbird 2>/dev/null); then
+    if [[ "$AUTO_UPDATE_MINT_REPO" != "yes" && "$AUTO_UPDATE_MINT_UPSTREAM" != "yes" ]] && grep -q "packages.linuxmint.com" < <(apt-cache policy thunderbird 2>/dev/null); then
       note "Το Thunderbird και τα πακέτα του Mint ΔΕΝ ενημερώνονται αυτόματα. Τρέχε μία φορά την εβδομάδα:  sudo apt update && sudo apt full-upgrade"
     fi
     write_file /etc/apt/apt.conf.d/52unattended-upgrades-local <<CONF
@@ -872,7 +882,7 @@ run_audit() {  # run_audit <δευτερόλεπτα παρακολούθηση�
   say "  [INFO] Αρχεία SUID:"; sudo find / -xdev -perm -4000 -type f 2>/dev/null | sort | sed 's/^/        /'
 
   say; say "--- Ανθεκτικότητα"
-  for X in zip zenity notify-send; do command -v "$X" >/dev/null 2>&1; res "Υπάρχει το $X (χρειάζεται το zip_selected.sh)" $?; done
+  for X in zip unzip 7z unrar xenity zenity notify-send; do command -v "$X" >/dev/null 2>&1; res "Υπάρχει το $X (scripts / αποσυμπίεση)" $?; done
   [[ $(systemctl --failed --no-legend | wc -l) -eq 0 ]]; res "Καμία αποτυχημένη υπηρεσία" $?
   X=$(sudo dpkg --audit 2>&1); [[ -z "$X" ]];             res "dpkg --audit καθαρό" $?
   sudo apt-get check >/dev/null 2>&1;                      res "apt-get check καθαρό" $?
