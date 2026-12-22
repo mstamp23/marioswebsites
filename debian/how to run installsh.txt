@@ -1,3 +1,0 @@
-#from  root@debian:# u write this
-
-wget -qO- "https://raw.githubusercontent.com/mstamp23/marioswebsites/main/debian/install.sh?$(date +%s)" | bash
