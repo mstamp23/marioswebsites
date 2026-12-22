@@ -1,0 +1,407 @@
+cat <<'EOF' > /tmp/harden-banking-vm.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Run as root: sudo bash $0"
+  exit 1
+fi
+
+TARGET_USER="m"
+TARGET_HOME="/home/${TARGET_USER}"
+
+echo "=== [1/10] Protecting core Xfce desktop & useful plugins ==="
+apt-mark manual \
+  xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-terminal \
+  xfce4-xkb-plugin xfce4-whiskermenu-plugin xfce4-taskmanager \
+  xdg-desktop-portal xdg-desktop-portal-gtk \
+  thunar lightdm lightdm-gtk-greeter xserver-xorg dbus-x11 network-manager \
+  network-manager-gnome policykit-1 libpam-systemd systemd-timesyncd \
+  xfce4-notifyd xfce4-clipman-plugin mousepad ristretto \
+  qemu-guest-agent spice-vdagent curl gpg ca-certificates 2>/dev/null || true
+
+echo "=== [2/10] Installing official Mozilla Firefox repo, KeePassXC, UFW & libnotify ==="
+apt-get update
+apt-get install -y --no-install-recommends curl gpg ca-certificates ufw keepassxc libnotify-bin
+
+install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg \
+  | tee /etc/apt/keyrings/packages.mozilla.org.asc > /dev/null
+
+cat <<'REPO' > /etc/apt/sources.list.d/mozilla.list
+deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main
+REPO
+
+cat <<'PIN' > /etc/apt/preferences.d/mozilla
+Package: *
+Pin: origin packages.mozilla.org
+Pin-Priority: 1000
+PIN
+
+apt-get update
+apt-get purge -y firefox-esr 2>/dev/null || true
+apt-get install -y firefox
+
+echo "=== [3/10] Writing Firefox Enterprise Policies (allowlist + DoH 1.1.1.1 + 0 telemetry) ==="
+install -d -m 0755 /etc/firefox/policies
+cat <<'JSON' > /etc/firefox/policies/policies.json
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "DisableFirefoxAccounts": true,
+    "DisableFeedbackCommands": true,
+    "DisableAppUpdate": false,
+    "DontCheckDefaultBrowser": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "PasswordManagerEnabled": false,
+    "OfferToSaveLogins": false,
+    "AutofillAddressEnabled": false,
+    "AutofillCreditCardEnabled": false,
+    "SearchSuggestEnabled": false,
+    "DNSOverHTTPS": {
+      "Enabled": true,
+      "ProviderURL": "https://cloudflare-dns.com/dns-query",
+      "Locked": true,
+      "Fallback": true
+    },
+    "UserMessaging": {
+      "ExtensionRecommendations": false,
+      "FeatureRecommendations": false,
+      "MoreFromMozilla": false,
+      "SkipOnboarding": true
+    },
+    "WebsiteFilter": {
+      "Block": [
+        "<all_urls>"
+      ],
+      "Exceptions": [
+        "https://*.google.com/*",
+        "https://*.googleusercontent.com/*",
+        "https://*.gstatic.com/*",
+        "https://*.apis.google.com/*",
+        "https://*.eurobank.gr/*",
+        "https://*.optimabank.gr/*",
+        "https://*.alpha.gr/*",
+        "https://*.alphabank.gr/*",
+        "https://*.piraeusbank.gr/*",
+        "https://*.winbank.gr/*",
+        "https://*.nbg.gr/*",
+        "https://*.ubs.com/*",
+        "https://*.kraken.com/*",
+        "https://challenges.cloudflare.com/*",
+        "https://*.binance.com/*",
+        "https://*.binancestatic.com/*",
+        "https://*.gsis.gr/*",
+        "https://*.gov.gr/*",
+        "http://kyc.gov.gr/*",
+        "file:///home/m/Downloads/*"
+      ]
+    }
+  }
+}
+JSON
+
+echo "=== [4/10] Removing unwanted apps, services & unused leftovers ==="
+systemctl disable --now avahi-daemon.service avahi-daemon.socket 2>/dev/null || true
+systemctl disable --now cups.service cups.socket cups.path cups-browsed.service 2>/dev/null || true
+systemctl disable --now ModemManager.service 2>/dev/null || true
+systemctl disable --now wpa_supplicant.service 2>/dev/null || true
+systemctl disable --now NetworkManager-wait-online.service 2>/dev/null || true
+
+apt-get purge -y \
+  xfce4-notes xfce4-notes-plugin xfce4-screenshooter xfburn \
+  xsane xsane-common \
+  atril atril-common \
+  'libreoffice*' \
+  xfce4-dict parole \
+  avahi-daemon avahi-utils \
+  cups cups-browsed cups-daemon cups-client cups-pk-helper \
+  modemmanager \
+  inetutils-telnet 2>/dev/null || true
+
+apt-get autoremove --purge -y
+apt-get autoclean -y
+
+echo "=== [5/10] Configuring UFW firewall (deny incoming, allow outgoing) ==="
+ufw --force reset
+ufw default deny incoming
+ufw default allow outgoing
+ufw --force enable
+
+echo "=== [6/10] Cleaning autostart entries & adding KeePassXC (10s delay) ==="
+AUTOSTART_DIR="${TARGET_HOME}/.config/autostart"
+install -d -m 0755 -o "${TARGET_USER}" -g "${TARGET_USER}" "${AUTOSTART_DIR}"
+
+for entry in \
+  orca-autostart.desktop \
+  print-applet.desktop \
+  xfce4-notes-autostart.desktop \
+  gnome-keyring-ssh.desktop \
+  xdg-user-dirs-kde.desktop \
+  xfce4-power-manager.desktop \
+  xiccd.desktop \
+  at-spi-dbus-bus.desktop \
+  polkit-ukui-authentication-agent-1.desktop; do
+  cat <<DESK > "${AUTOSTART_DIR}/${entry}"
+[Desktop Entry]
+Hidden=true
+DESK
+  chown "${TARGET_USER}:${TARGET_USER}" "${AUTOSTART_DIR}/${entry}"
+done
+
+cat <<'KPXC' > "${AUTOSTART_DIR}/keepassxc.desktop"
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=KeePassXC
+Comment=Start KeePassXC 10 seconds after login
+Exec=sh -c "sleep 10 && exec keepassxc"
+Icon=keepassxc
+Terminal=false
+Hidden=false
+X-GNOME-Autostart-enabled=true
+KPXC
+chown "${TARGET_USER}:${TARGET_USER}" "${AUTOSTART_DIR}/keepassxc.desktop"
+
+echo "=== [7/10] Creating failure notification helper (exact 3-second auto-close) ==="
+cat <<'NOTIFY' > /usr/local/sbin/notify-update-failure.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+TARGET_USER="m"
+TARGET_UID="$(id -u "$TARGET_USER" 2>/dev/null || echo 1000)"
+TITLE="${1:-Banking VM Update Failed}"
+REASON="${2:-Unknown error. Check /var/log/banking-update.log}"
+
+REASON="$(echo "$REASON" | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-220)"
+DBUS_ADDR="unix:path=/run/user/${TARGET_UID}/bus"
+
+if [[ -S "/run/user/${TARGET_UID}/bus" ]]; then
+  NID="$(runuser -u "$TARGET_USER" -- env \
+    DISPLAY=":0" \
+    DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+    notify-send -u normal -t 3000 -p -i dialog-error "$TITLE" "$REASON" 2>/dev/null || true)"
+  if [[ "$NID" =~ ^[0-9]+$ ]]; then
+    sleep 3
+    runuser -u "$TARGET_USER" -- env \
+      DISPLAY=":0" \
+      DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+      dbus-send --session --type=method_call \
+        --dest=org.freedesktop.Notifications \
+        /org/freedesktop/Notifications \
+        org.freedesktop.Notifications.CloseNotification "uint32:${NID}" 2>/dev/null || true
+  fi
+fi
+NOTIFY
+chown root:root /usr/local/sbin/notify-update-failure.sh
+chmod 0755 /usr/local/sbin/notify-update-failure.sh
+
+echo "=== [8/10] Creating full-update.sh (passwordless, 2s auto-close, failure popup) & menu entry ==="
+cat <<'UPD' > /usr/local/bin/full-update.sh
+#!/usr/bin/env bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+SILENT="${1:-}"
+LOGFILE="/var/log/banking-update.log"
+TMPERR="$(mktemp)"
+
+cleanup() {
+  rm -f "$TMPERR"
+}
+on_error() {
+  local line="$1"
+  local reason
+  reason="$(tail -n 3 "$TMPERR" 2>/dev/null | grep -v '^$' | tail -n 1 || true)"
+  [[ -s "$TMPERR" ]] && cat "$TMPERR" >> "$LOGFILE" 2>/dev/null || true
+  reason="${reason:-Command failed at line ${line}. Check ${LOGFILE}}"
+  echo "=== FULL Update FAILED ($(date)): ${reason} ===" >> "$LOGFILE"
+  /usr/local/sbin/notify-update-failure.sh "Full System Update Failed" "$reason"
+  if [[ "$SILENT" != "--silent" ]]; then
+    echo ""
+    echo "ERROR: ${reason}"
+    echo "this terminal will close in 2 seconds"
+    sleep 2
+  fi
+  exit 1
+}
+trap cleanup EXIT
+trap 'on_error $LINENO' ERR
+
+log_msg() {
+  if [[ "$SILENT" == "--silent" ]]; then
+    echo "$1" >> "$LOGFILE"
+  else
+    echo "$1" | tee -a "$LOGFILE"
+  fi
+}
+
+log_cmd() {
+  if [[ "$SILENT" == "--silent" ]]; then
+    "$@" >> "$LOGFILE" 2>> "$TMPERR"
+  else
+    "$@" 2>> "$TMPERR" | tee -a "$LOGFILE"
+  fi
+}
+
+log_msg "=== FULL Banking VM Update ($(date)) ==="
+log_cmd apt-get update
+log_cmd apt-get upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
+log_cmd apt-get autoclean -y
+log_msg "=== Full update finished ($(date)) ==="
+
+if [[ "$SILENT" != "--silent" ]]; then
+  echo ""
+  echo "this terminal will close in 2 seconds"
+  sleep 2
+fi
+UPD
+chown root:root /usr/local/bin/full-update.sh
+chmod 0755 /usr/local/bin/full-update.sh
+
+cat <<SUDOERS > /etc/sudoers.d/banking-full-update
+${TARGET_USER} ALL=(root) NOPASSWD: /usr/local/bin/full-update.sh
+SUDOERS
+chmod 0440 /etc/sudoers.d/banking-full-update
+visudo -cf /etc/sudoers.d/banking-full-update
+
+cat <<'MENU' > /usr/share/applications/full-update.desktop
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Full System Update
+Comment=Run full apt update and upgrade (passwordless)
+Exec=xfce4-terminal --title="Banking VM Full Update" -e "sudo /usr/local/bin/full-update.sh"
+Icon=system-software-update
+Terminal=false
+Categories=System;
+MENU
+chmod 0644 /usr/share/applications/full-update.desktop
+
+echo "=== [9/10] Creating silent safe-update (no kernel, 20s after boot + daily) & monthly full timer ==="
+cat <<'SAFE' > /usr/local/sbin/silent-safe-update.sh
+#!/usr/bin/env bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+LOGFILE="/var/log/banking-update.log"
+TMPERR="$(mktemp)"
+HELD_BY_US=()
+
+cleanup() {
+  for pkg in "${HELD_BY_US[@]}"; do
+    apt-mark unhold "$pkg" >/dev/null 2>&1 || true
+  done
+  rm -f "$TMPERR"
+}
+on_error() {
+  local line="$1"
+  local reason
+  reason="$(tail -n 3 "$TMPERR" 2>/dev/null | grep -v '^$' | tail -n 1 || true)"
+  [[ -s "$TMPERR" ]] && cat "$TMPERR" >> "$LOGFILE" 2>/dev/null || true
+  reason="${reason:-Command failed at line ${line}. Check ${LOGFILE}}"
+  echo "=== Silent Safe Update FAILED ($(date)): ${reason} ===" >> "$LOGFILE"
+  /usr/local/sbin/notify-update-failure.sh "Silent Safe Update Failed" "$reason"
+  exit 1
+}
+trap cleanup EXIT
+trap 'on_error $LINENO' ERR
+
+echo "=== Silent Safe Update (no kernel) ($(date)) ===" >> "$LOGFILE"
+
+mapfile -t KERNEL_PKGS < <(
+  dpkg-query -W -f='${Package}\n' 'linux-image-*' 'linux-headers-*' 'linux-kbuild-*' 2>/dev/null | sort -u || true
+)
+
+for pkg in "${KERNEL_PKGS[@]}"; do
+  if ! apt-mark showhold | grep -qx "$pkg"; then
+    apt-mark hold "$pkg" >/dev/null 2>&1 || true
+    HELD_BY_US+=("$pkg")
+  fi
+done
+
+apt-get update >> "$LOGFILE" 2>> "$TMPERR"
+apt-get upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" >> "$LOGFILE" 2>> "$TMPERR"
+apt-get autoclean -y >> "$LOGFILE" 2>> "$TMPERR"
+
+echo "=== Silent Safe Update finished ($(date)) ===" >> "$LOGFILE"
+SAFE
+chown root:root /usr/local/sbin/silent-safe-update.sh
+chmod 0755 /usr/local/sbin/silent-safe-update.sh
+
+cat <<'SRV1' > /etc/systemd/system/banking-safe-update.service
+[Unit]
+Description=Silent Safe Update (excludes kernel)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/silent-safe-update.sh
+Nice=19
+IOSchedulingClass=idle
+SRV1
+
+cat <<'TMR1' > /etc/systemd/system/banking-safe-update.timer
+[Unit]
+Description=Run Silent Safe Update 20s after boot and daily
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=1d
+Unit=banking-safe-update.service
+
+[Install]
+WantedBy=timers.target
+TMR1
+
+cat <<'SRV2' > /etc/systemd/system/banking-full-update.service
+[Unit]
+Description=Monthly Full Banking VM Update (includes kernel security updates)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/full-update.sh --silent
+Nice=19
+IOSchedulingClass=idle
+SRV2
+
+cat <<'TMR2' > /etc/systemd/system/banking-full-update.timer
+[Unit]
+Description=Run Full Banking VM Update once a month
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+Unit=banking-full-update.service
+
+[Install]
+WantedBy=timers.target
+TMR2
+
+systemctl daemon-reload
+systemctl enable banking-safe-update.timer banking-full-update.timer
+
+echo "=== [10/10] Configuring LightDM autologin & fast GRUB boot ==="
+install -d -m 0755 /etc/lightdm/lightdm.conf.d
+cat <<AUTOLOGIN > /etc/lightdm/lightdm.conf.d/50-autologin.conf
+[Seat:*]
+autologin-user=${TARGET_USER}
+autologin-user-timeout=0
+AUTOLOGIN
+
+if [[ -f /etc/default/grub ]]; then
+  sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/' /etc/default/grub
+  update-grub
+fi
+
+echo "=== ALL DONE! Reboot to verify ==="
+EOF
+
+sudo bash /tmp/harden-banking-vm.sh
+  
