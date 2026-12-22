@@ -199,7 +199,7 @@ NOTIFY
 chown root:root /usr/local/sbin/notify-update-failure.sh
 chmod 0755 /usr/local/sbin/notify-update-failure.sh
 
-echo "=== [8/10] Creating full-update.sh (passwordless, 2s auto-close, failure popup) & menu entry ==="
+echo "=== [8/10] Creating full-update.sh (passwordless, kernel ABI bumps, flock, 2s auto-close) & menu entry ==="
 cat <<'UPD' > /usr/local/bin/full-update.sh
 #!/usr/bin/env bash
 set -euo pipefail
@@ -231,6 +231,17 @@ on_error() {
 trap cleanup EXIT
 trap 'on_error $LINENO' ERR
 
+wait_for_network() {
+  local i
+  for i in $(seq 1 30); do
+    if ip route show default 2>/dev/null | grep -q '^default'; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 0
+}
+
 log_msg() {
   if [[ "$SILENT" == "--silent" ]]; then
     echo "$1" >> "$LOGFILE"
@@ -247,10 +258,16 @@ log_cmd() {
   fi
 }
 
+exec 9>/run/banking-update.lock
+flock -w 180 9
+
+wait_for_network
+
 log_msg "=== FULL Banking VM Update ($(date)) ==="
-log_cmd apt-get update
-log_cmd apt-get upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
-log_cmd apt-get autoclean -y
+log_cmd apt-get -o DPkg::Lock::Timeout=120 update
+log_cmd apt-get -o DPkg::Lock::Timeout=120 upgrade --with-new-pkgs -y \
+  -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
+log_cmd apt-get -o DPkg::Lock::Timeout=120 autoclean -y
 log_msg "=== Full update finished ($(date)) ==="
 
 if [[ "$SILENT" != "--silent" ]]; then
@@ -281,7 +298,7 @@ Categories=System;
 MENU
 chmod 0644 /usr/share/applications/full-update.desktop
 
-echo "=== [9/10] Creating silent safe-update (no kernel, 20s after boot + daily) & monthly full timer ==="
+echo "=== [9/10] Creating silent safe-update (no kernel, 20s after boot + daily), monthly full timer & logrotate ==="
 cat <<'SAFE' > /usr/local/sbin/silent-safe-update.sh
 #!/usr/bin/env bash
 set -euo pipefail
@@ -310,6 +327,22 @@ on_error() {
 trap cleanup EXIT
 trap 'on_error $LINENO' ERR
 
+wait_for_network() {
+  local i
+  for i in $(seq 1 30); do
+    if ip route show default 2>/dev/null | grep -q '^default'; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 0
+}
+
+exec 9>/run/banking-update.lock
+flock -w 180 9
+
+wait_for_network
+
 echo "=== Silent Safe Update (no kernel) ($(date)) ===" >> "$LOGFILE"
 
 mapfile -t KERNEL_PKGS < <(
@@ -323,14 +356,27 @@ for pkg in "${KERNEL_PKGS[@]}"; do
   fi
 done
 
-apt-get update >> "$LOGFILE" 2>> "$TMPERR"
-apt-get upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" >> "$LOGFILE" 2>> "$TMPERR"
-apt-get autoclean -y >> "$LOGFILE" 2>> "$TMPERR"
+apt-get -o DPkg::Lock::Timeout=120 update >> "$LOGFILE" 2>> "$TMPERR"
+apt-get -o DPkg::Lock::Timeout=120 upgrade -y \
+  -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" >> "$LOGFILE" 2>> "$TMPERR"
+apt-get -o DPkg::Lock::Timeout=120 autoclean -y >> "$LOGFILE" 2>> "$TMPERR"
 
 echo "=== Silent Safe Update finished ($(date)) ===" >> "$LOGFILE"
 SAFE
 chown root:root /usr/local/sbin/silent-safe-update.sh
 chmod 0755 /usr/local/sbin/silent-safe-update.sh
+
+cat <<'LOGROT' > /etc/logrotate.d/banking-update
+/var/log/banking-update.log {
+    monthly
+    rotate 3
+    compress
+    missingok
+    notifempty
+    create 0644 root root
+}
+LOGROT
+chmod 0644 /etc/logrotate.d/banking-update
 
 cat <<'SRV1' > /etc/systemd/system/banking-safe-update.service
 [Unit]
@@ -360,7 +406,7 @@ TMR1
 
 cat <<'SRV2' > /etc/systemd/system/banking-full-update.service
 [Unit]
-Description=Monthly Full Banking VM Update (includes kernel security updates)
+Description=Monthly Full Banking VM Update (includes kernel security updates & ABI bumps)
 Wants=network-online.target
 After=network-online.target
 
@@ -404,4 +450,3 @@ echo "=== ALL DONE! Reboot to verify ==="
 EOF
 
 sudo bash /tmp/harden-banking-vm.sh
-  
