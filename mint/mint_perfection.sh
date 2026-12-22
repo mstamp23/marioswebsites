@@ -654,7 +654,7 @@ SCRIPT
 Type=Application
 Name=System Full Upgrade
 Icon=system-software-update
-Exec=xfce4-terminal --hold -e "sudo /usr/local/sbin/safe-full-upgrade"
+Exec=xfce4-terminal -x bash -c "sudo /usr/local/sbin/safe-full-upgrade && sleep 5 || read -r -p 'Πάτα Enter για κλείσιμο...'"
 Categories=System;
 Terminal=false
 DESK
