@@ -32,7 +32,11 @@ REBOOT_DELAY=30                 # δευτερόλεπτα πριν το reboot 
 DISABLE_IPV6="yes"              # το loopback ::1 μένει πάντα ενεργό
 ENABLE_UNATTENDED="yes"         # αυτόματα security updates (μόνο Ubuntu security)
 DISABLE_FWUPD_REFRESH="no"      # "yes" αν ΔΕΝ θες firmware updates από LVFS
-UFW_LIBVIRT_RULES="yes"         # κανόνες UFW που ανοίγουν το virbr0 (δίκτυο VMs). "no" αν διαχειρίζεσαι μόνος σου τους κανόνες των VMs (π.χ. με δικά σου units)
+VM_ISOLATION="yes"              # "yes" => ξεχωριστό NAT δίκτυο ανά VM + vmguard (κόβει VM→host/LAN/VM). "no" => κανένας κανόνας VM
+VM_NETS=(torrent bank1 bank2 bank3 bank4)   # ένα δίκτυο ανά VM: vm-<όνομα> σε virbr1.. και 192.168.101.0/24..
+INSTALL_UPGRADE_BUTTON="yes"    # εικονίδιο "System Full Upgrade" χωρίς κωδικό
+CONFIGURE_TIMESHIFT="yes"       # snapshots συστήματος: 2 εβδομαδιαία + 2 μηνιαία (χωρίς home και δίσκους VMs)
+AUTO_MONTHLY_FULL_UPGRADE="yes" # αθόρυβο full-upgrade μία φορά τον μήνα (θέλει INSTALL_UPGRADE_BUTTON="yes")
 START_DELAY=10                  # δευτερόλεπτα αναμονής πριν ξεκινήσει (Ctrl+C για ακύρωση)
 
 # ============================== ΒΟΗΘΗΤΙΚΑ ===================================
@@ -458,7 +462,7 @@ phase_apps() {
   command -v rclone >/dev/null 2>&1 && info "rclone: ήδη εγκατεστημένο" || install_group "rclone" rclone
   install_group "QEMU/KVM" qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients virtinst \
     virt-manager ovmf swtpm swtpm-tools
-  install_group "Εργαλεία ασφαλείας" needrestart debsums lynis ufw unattended-upgrades
+  install_group "Εργαλεία ασφαλείας" needrestart debsums lynis ufw unattended-upgrades nftables
   install_group "SMART (υγεία δίσκου)" smartmontools
   case "$KEEPASSXC_SOURCE" in
     ppa|ubuntu) install_group "KeePassXC" keepassxc
@@ -482,8 +486,7 @@ phase_apps() {
     getent group "$g" >/dev/null && sudo adduser "$USER" "$g" >/dev/null 2>&1 && info "ο χρήστης $USER μπήκε στο group $g (ισχύει μετά από logout/login)"
   done
   sudo systemctl enable --now libvirtd.service >/dev/null 2>&1 || true
-  sudo virsh net-autostart default >/dev/null 2>&1 || true
-  sudo virsh net-start default >/dev/null 2>&1 || true
+  [[ "$VM_ISOLATION" == "yes" ]] && setup_vm_networks
   [[ -e /dev/kvm ]] && good "/dev/kvm υπάρχει" || warn "/dev/kvm δεν υπάρχει (ενεργοποίησε VT-x στο BIOS)"
   sudo systemctl enable --now fstrim.timer >/dev/null 2>&1 || true
 
@@ -504,6 +507,240 @@ phase_apps() {
       info "αφαιρέθηκε διπλό source του Chrome"
     fi
   fi
+}
+
+setup_vm_networks() {
+  command -v virsh >/dev/null 2>&1 || { skip "δίκτυα VMs (λείπει το virsh)"; return 1; }
+  # Το κοινό 'default' (virbr0) κλείνει: εκεί τα VMs βλέπουν το ένα το άλλο
+  sudo virsh net-destroy default >/dev/null 2>&1 || true
+  sudo virsh net-autostart default --disable >/dev/null 2>&1 || true
+
+  local i=0 n name net xml
+  for n in "${VM_NETS[@]}"; do
+    i=$((i+1)); name="vm-$n"; net="192.168.$((100+i))"
+    if ! sudo virsh net-info "$name" >/dev/null 2>&1; then
+      if ip -4 route | grep -qF "$net."; then skip "δίκτυο $name (το $net.0/24 χρησιμοποιείται ήδη)"; continue; fi
+      xml=$(mktemp)
+      cat > "$xml" <<XML
+<network>
+  <name>$name</name>
+  <forward mode='nat'/>
+  <bridge name='virbr$i' stp='on' delay='0'/>
+  <ip address='$net.1' netmask='255.255.255.0'>
+    <dhcp><range start='$net.10' end='$net.50'/></dhcp>
+  </ip>
+</network>
+XML
+      sudo virsh net-define "$xml" >/dev/null 2>&1 || { rm -f "$xml"; skip "δίκτυο $name (net-define)"; continue; }
+      rm -f "$xml"
+    fi
+    sudo virsh net-autostart "$name" >/dev/null 2>&1
+    sudo virsh net-start "$name" >/dev/null 2>&1
+    if grep -qE 'Active: +yes' < <(sudo virsh net-info "$name" 2>/dev/null); then
+      good "δίκτυο $name (virbr$i, $net.0/24)"
+    else
+      skip "δίκτυο $name (δεν ξεκίνησε)"
+    fi
+  done
+  note "VMs: στο virt-manager δώσε σε ΚΑΘΕ VM δικό του δίκτυο (vm-...) με Device model: virtio. Δύο VMs στο ίδιο δίκτυο βλέπουν το ένα το άλλο."
+}
+
+setup_vmguard() {
+  command -v nft >/dev/null 2>&1 || { skip "vmguard (λείπει το nftables)"; return 1; }
+  # ΠΟΤΕ nftables.service δίπλα στο UFW: το /etc/nftables.conf κάνει flush ruleset
+  sudo systemctl disable nftables.service >/dev/null 2>&1 || true
+  write_file /etc/nftables.d/vmguard.nft <<'NFT'
+table inet vmguard
+delete table inet vmguard
+
+table inet vmguard {
+  set private4 {
+    type ipv4_addr
+    flags interval
+    elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
+  }
+
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "virbr*" ct state established,related accept
+    iifname "virbr*" meta nfproto ipv4 udp dport { 53, 67 } accept
+    iifname "virbr*" meta nfproto ipv4 tcp dport 53 accept
+    iifname "virbr*" drop
+  }
+
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    iifname "virbr*" meta nfproto ipv6 drop
+    iifname "virbr*" oifname "virbr*" drop
+    iifname "virbr*" ip daddr @private4 drop
+  }
+}
+NFT
+  # Φορτώνει ΠΡΙΝ από το δίκτυο και το libvirt
+  write_file /etc/systemd/system/vmguard.service <<'UNIT'
+[Unit]
+Description=VM network isolation (vmguard)
+DefaultDependencies=no
+Wants=network-pre.target
+After=local-fs.target
+Before=network-pre.target libvirtd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/vmguard.nft
+ExecStop=/usr/sbin/nft delete table inet vmguard
+
+[Install]
+WantedBy=sysinit.target
+UNIT
+  # Αν δεν φορτώσει το vmguard, δεν ξεκινά ούτε το libvirt
+  write_file /etc/systemd/system/libvirtd.service.d/10-vmguard.conf <<'UNIT'
+[Unit]
+Requires=vmguard.service
+After=vmguard.service
+UNIT
+  sudo systemctl daemon-reload
+  sudo systemctl enable vmguard.service >/dev/null 2>&1
+  sudo systemctl restart vmguard.service >/dev/null 2>&1
+  if sudo nft list table inet vmguard >/dev/null 2>&1; then good "vmguard ενεργό"; else skip "vmguard (δεν φόρτωσε)"; return 1; fi
+}
+
+setup_upgrade_button() {
+  write_file /usr/local/sbin/safe-full-upgrade <<'SCRIPT'
+#!/bin/bash
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+exec 9>/run/safe-full-upgrade.lock
+flock -n 9 || { echo "Τρέχει ήδη."; exit 1; }
+notify() {
+  local s u
+  for s in /run/user/[0-9]*/bus; do
+    [[ -S "$s" ]] || continue
+    u=${s#/run/user/}; u=${u%/bus}
+    runuser -u "$(id -nu "$u")" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$s" notify-send -u critical "System Full Upgrade" "$1" 2>/dev/null
+  done
+}
+trap 'rc=$?; (( rc )) && notify "Απέτυχε. Δες: journalctl -u safe-full-upgrade"' EXIT
+A=(-o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+apt-get "${A[@]}" update || { echo "Αποτυχία apt update."; exit 1; }
+sim=$(apt-get -s full-upgrade) || { echo "Αποτυχία προσομοίωσης."; exit 1; }
+rem=$(grep -E '^(Remv|Purg) ' <<<"$sim")
+if [[ -n "$rem" ]]; then
+  echo "ΔΙΑΚΟΠΗ: το upgrade θα αφαιρούσε πακέτα:"; echo "$rem"; exit 1
+fi
+if grep -q '^Inst ' <<<"$sim" && command -v timeshift >/dev/null; then
+  timeshift --create --scripted --tags M --comments "πριν το full upgrade" || { echo "ΔΙΑΚΟΠΗ: απέτυχε το snapshot."; exit 1; }
+fi
+systemd-inhibit --what=shutdown:sleep --why="Αναβάθμιση συστήματος" apt-get -y "${A[@]}" full-upgrade 9>&- || { echo "Αποτυχία upgrade."; exit 1; }
+echo "Ολοκληρώθηκε."
+[[ -f /var/run/reboot-required ]] && { echo "Χρειάζεται reboot."; notify "Ολοκληρώθηκε. Χρειάζεται reboot."; }
+exit 0
+SCRIPT
+  sudo chown root:root /usr/local/sbin/safe-full-upgrade
+  sudo chmod 0755 /usr/local/sbin/safe-full-upgrade
+  local tmp; tmp=$(mktemp)
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/safe-full-upgrade ""\n' "$USER" > "$tmp"
+  if sudo visudo -cf "$tmp" >/dev/null 2>&1; then
+    sudo install -o root -g root -m 0440 "$tmp" /etc/sudoers.d/safe-full-upgrade
+  else
+    rm -f "$tmp"; skip "κουμπί full upgrade (ο κανόνας sudoers απορρίφθηκε)"; return 1
+  fi
+  rm -f "$tmp"
+  mkdir -p "$HOME/.local/share/applications"
+  cat > "$HOME/.local/share/applications/safe-full-upgrade.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=System Full Upgrade
+Icon=system-software-update
+Exec=xfce4-terminal --hold -e "sudo /usr/local/sbin/safe-full-upgrade"
+Categories=System;
+Terminal=false
+DESK
+  update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+  good "εικονίδιο System Full Upgrade"
+}
+
+setup_timeshift() {
+  command -v timeshift >/dev/null 2>&1 || install_group "Timeshift" timeshift || return 1
+  local uuid fs src parent="" old=""
+  uuid=$(findmnt -no UUID /); fs=$(findmnt -no FSTYPE /); src=$(findmnt -no SOURCE /)
+  [[ -n "$uuid" && "$fs" == "ext4" ]] || { skip "Timeshift (το / δεν είναι ext4, ρύθμισέ το από το GUI)"; return 1; }
+  [[ "$src" == /dev/mapper/* ]] && parent=$(sudo lsblk -nrso UUID,FSTYPE "$src" | awk '$2=="crypto_LUKS"{print $1; exit}')
+  [[ -f /etc/timeshift/timeshift.json ]] && old=$(sudo python3 -c 'import json;print(json.load(open("/etc/timeshift/timeshift.json")).get("backup_device_uuid",""))' 2>/dev/null)
+  if [[ -n "$old" && "$old" != "$uuid" ]]; then
+    note "Timeshift: είναι ήδη ρυθμισμένο σε άλλο δίσκο, δεν το άλλαξα. Έλεγξε από το GUI ότι εξαιρείται το /var/lib/libvirt/images/**"
+  else
+    write_json /etc/timeshift/timeshift.json <<JSON
+{
+  "backup_device_uuid": "$uuid",
+  "parent_device_uuid": "$parent",
+  "do_first_run": "false",
+  "btrfs_mode": "false",
+  "include_btrfs_home_for_backup": "false",
+  "include_btrfs_home_for_restore": "false",
+  "stop_cron_emails": "true",
+  "schedule_monthly": "true",
+  "schedule_weekly": "true",
+  "schedule_daily": "false",
+  "schedule_hourly": "false",
+  "schedule_boot": "false",
+  "count_monthly": "2",
+  "count_weekly": "2",
+  "count_daily": "5",
+  "count_hourly": "6",
+  "count_boot": "5",
+  "exclude": [ "/var/lib/libvirt/images/**" ],
+  "exclude-apps": []
+}
+JSON
+  fi
+  write_file /etc/cron.d/timeshift-hourly <<'CRON'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+MAILTO=""
+
+0 * * * * root timeshift --check --scripted
+CRON
+  sudo chmod 644 /etc/cron.d/timeshift-hourly
+  good "Timeshift ρυθμίστηκε"
+  note "Timeshift: τα snapshots είναι στον ΙΔΙΟ δίσκο. Δεν αντικαθιστούν backup των αρχείων σου και των VMs σε εξωτερικό δίσκο."
+}
+
+setup_monthly_upgrade() {
+  [[ -x /usr/local/sbin/safe-full-upgrade ]] || { skip "μηνιαίο upgrade (λείπει το safe-full-upgrade)"; return 1; }
+  write_file /etc/systemd/system/safe-full-upgrade.service <<'UNIT'
+[Unit]
+Description=Monthly full upgrade
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=1d
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/safe-full-upgrade
+Nice=10
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=1h
+TimeoutStartSec=infinity
+UNIT
+  write_file /etc/systemd/system/safe-full-upgrade.timer <<'UNIT'
+[Unit]
+Description=Monthly full upgrade timer
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target
+UNIT
+  sudo systemctl daemon-reload
+  if sudo systemctl enable --now safe-full-upgrade.timer >/dev/null 2>&1; then good "μηνιαίο full upgrade ενεργό"; else skip "μηνιαίο full upgrade (timer)"; fi
 }
 
 # ============================== 5) NVIDIA ===================================
@@ -704,7 +941,7 @@ kernel.dmesg_restrict = 1
 kernel.unprivileged_bpf_disabled = 1
 net.core.bpf_jit_harden = 2
 kernel.kexec_load_disabled = 1
-kernel.sysrq = 0
+kernel.sysrq = 176
 kernel.yama.ptrace_scope = 1
 kernel.perf_event_paranoid = 3
 dev.tty.ldisc_autoload = 0
@@ -765,11 +1002,19 @@ CONF
   sudo ufw default allow outgoing >/dev/null
   sudo ufw logging low >/dev/null
   if dpkg -s openssh-server >/dev/null 2>&1; then sudo ufw limit 22/tcp >/dev/null; fi
-  if [[ "$UFW_LIBVIRT_RULES" == "yes" ]] && dpkg -s libvirt-daemon-system >/dev/null 2>&1; then
-    sudo ufw allow in on virbr0 >/dev/null
-    sudo ufw route allow in on virbr0 >/dev/null
-    sudo ufw route allow out on virbr0 >/dev/null
-    info "UFW: επιτρέπεται η κίνηση του virbr0 (δίκτυο των VMs)"
+  # Παλιοί πλατιοί κανόνες του virbr0 (από προηγούμενη εκτέλεση) αφαιρούνται
+  sudo ufw delete allow in on virbr0 >/dev/null 2>&1 || true
+  sudo ufw route delete allow in on virbr0 >/dev/null 2>&1 || true
+  sudo ufw route delete allow out on virbr0 >/dev/null 2>&1 || true
+  # Οι κανόνες UFW μπαίνουν ΜΟΝΟ αν φορτώσει το vmguard
+  if [[ "$VM_ISOLATION" == "yes" ]] && dpkg -s libvirt-daemon-system >/dev/null 2>&1 && setup_vmguard; then
+    local i
+    for (( i=1; i<=${#VM_NETS[@]}; i++ )); do
+      sudo ufw allow in on "virbr$i" to any port 53 >/dev/null
+      sudo ufw allow in on "virbr$i" to any port 67 proto udp >/dev/null
+      sudo ufw route allow in on "virbr$i" >/dev/null
+    done
+    info "UFW: τα VMs έχουν μόνο DNS/DHCP στον host και έξοδο στο internet"
   fi
   [[ -f /etc/default/ufw && "$DISABLE_IPV6" == "yes" ]] && { bkp /etc/default/ufw; sudo sed -i 's/^IPV6=.*/IPV6=no/' /etc/default/ufw; }
   sudo ufw --force enable >/dev/null && good "UFW ενεργό"
@@ -811,6 +1056,7 @@ ${extra_lines}
 };
 Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 CONF
     write_file /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
 APT::Periodic::Update-Package-Lists "1";
@@ -842,6 +1088,10 @@ CONF
   for d in /etc/cron.d /etc/cron.daily /etc/cron.hourly /etc/cron.weekly /etc/cron.monthly; do [[ -d "$d" ]] && sudo chmod 700 "$d"; done
   [[ -d /etc/sudoers.d ]] && sudo chmod 750 /etc/sudoers.d
   good "δικαιώματα cron/sudoers.d"
+
+  [[ "$CONFIGURE_TIMESHIFT" == "yes" ]] && setup_timeshift
+  [[ "$INSTALL_UPGRADE_BUTTON" == "yes" ]] && setup_upgrade_button
+  [[ "$AUTO_MONTHLY_FULL_UPGRADE" == "yes" && "$INSTALL_UPGRADE_BUTTON" == "yes" ]] && setup_monthly_upgrade
 }
 
 # ============================== ΤΕΛΙΚΟΣ ΕΛΕΓΧΟΣ ==============================
@@ -880,6 +1130,28 @@ run_audit() {  # run_audit <δευτερόλεπτα παρακολούθηση�
   say "  [INFO] Εκκρεμή updates: $(apt-get -s upgrade 2>/dev/null | grep -c '^Inst')"
   say "  [INFO] Κρυπτογραφημένα volumes (LUKS): $(lsblk -no TYPE 2>/dev/null | grep -c '^crypt$')"
   say "  [INFO] Αρχεία SUID:"; sudo find / -xdev -perm -4000 -type f 2>/dev/null | sort | sed 's/^/        /'
+
+  if [[ "$VM_ISOLATION" == "yes" ]]; then
+    sudo nft list table inet vmguard >/dev/null 2>&1; res "vmguard φορτωμένο" $?
+    ! grep -qE 'Active: +yes' < <(sudo virsh net-info default 2>/dev/null); res "Το κοινό δίκτυο default είναι κλειστό" $?
+    ! systemctl is-enabled --quiet nftables.service 2>/dev/null; res "nftables.service ανενεργό (δεν σβήνει το UFW)" $?
+  fi
+
+  if [[ "$CONFIGURE_TIMESHIFT" == "yes" ]]; then
+    sudo python3 - "$(findmnt -no UUID /)" <<'PY' 2>/dev/null
+import json,sys
+c=json.load(open('/etc/timeshift/timeshift.json'))
+ok=(c.get('backup_device_uuid')==sys.argv[1] and 'true' in (c.get('schedule_weekly'),c.get('schedule_monthly'))
+    and '/var/lib/libvirt/images/**' in c.get('exclude',[]))
+sys.exit(0 if ok else 1)
+PY
+    res "Timeshift: σωστός δίσκος, πρόγραμμα, εξαίρεση VMs" $?
+    [[ -f /etc/cron.d/timeshift-hourly ]]; res "Timeshift: υπάρχει το cron job" $?
+  fi
+  if [[ "$AUTO_MONTHLY_FULL_UPGRADE" == "yes" && "$INSTALL_UPGRADE_BUTTON" == "yes" ]]; then
+    systemctl is-enabled --quiet safe-full-upgrade.timer && systemctl is-active --quiet safe-full-upgrade.timer
+    res "Μηνιαίο full upgrade ενεργό" $?
+  fi
 
   say; say "--- Ανθεκτικότητα"
   for X in zip unzip 7z unrar xenity zenity notify-send; do command -v "$X" >/dev/null 2>&1; res "Υπάρχει το $X (scripts / αποσυμπίεση)" $?; done
@@ -949,7 +1221,8 @@ final_report() {
   say; say "  Ό,τι ζει στο home σου (π.χ. ~/.config/Thunar/uca.xml, το zip_selected.sh, ~/.config/systemd/user, ~/.config/rclone) πρέπει να επαναφερθεί από το backup."
   say "  Μετά την επαναφορά των user timers:  systemctl --user daemon-reload && systemctl --user enable --now <timer>"
   say; say "  Αυτόματα updates: Ubuntu security και, αν AUTO_UPDATE_THIRD_PARTY=yes, τα repos των Firefox/Chrome/Thunderbird/KeePassXC."
-  say "  Όσα δεν καλύπτονται (π.χ. Ubuntu -updates, πακέτα Mint, νέοι kernels) θέλουν χειροκίνητα, π.χ. μία φορά την εβδομάδα:"
+  say "  Με τις προεπιλογές: full upgrade αυτόματα κάθε μήνα (και από το μενού), snapshots εβδομαδιαία/μηνιαία. Reboot κάνεις εσύ."
+  say "  Όσα δεν καλύπτονται (Ubuntu -updates, πακέτα Mint) θέλουν το System Full Upgrade ή χειροκίνητα. Οι security kernels μπαίνουν αυτόματα:"
   say "      sudo apt update && sudo apt full-upgrade"
   say "  Έλεγχος οποιαδήποτε στιγμή:  bash $(basename "$0") --audit"
 }
