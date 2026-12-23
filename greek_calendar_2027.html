@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ελληνικό Εορτολόγιο & Ημερολόγιο 2027</title>
+
+    <!-- Calendar App Icons for Mobile & Desktop Home Screen -->
+    <link rel="apple-touch-icon" href="https://img.icons8.com/fluency/192/calendar--v1.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="https://img.icons8.com/fluency/192/calendar--v1.png">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e1e38'/><rect width='100' height='36' rx='22' fill='%23ff5252'/><rect y='22' width='100' height='14' fill='%23ff5252'/><rect x='22' y='8' width='8' height='16' rx='4' fill='%23ffffff'/><rect x='70' y='8' width='8' height='16' rx='4' fill='%23ffffff'/><text x='50' y='78' font-size='38' font-weight='900' fill='%234ecdc4' text-anchor='middle' font-family='sans-serif'>27</text></svg>">
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: #101020;
+            color: #f0f0f5;
+            padding: 20px 15px;
+        }
+        .container { max-width: 1400px; margin: 0 auto; }
+
+        /* Επικεφαλίδα σελίδας */
+        .page-header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .page-header h1 {
+            font-size: 1.8em;
+            color: #ffd700;
+            margin-bottom: 5px;
+            letter-spacing: 0.5px;
+        }
+        .page-header p {
+            color: #8c8ca1;
+            font-size: 0.9em;
+        }
+
+        /* Grid Μηνών */
+        .months-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 20px;
+        }
+
+        .month {
+            background: #18182d;
+            border-radius: 14px;
+            padding: 15px;
+            border: 1px solid #2a2a48;
+            display: flex;
+            flex-direction: column;
+            scroll-margin-top: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.25);
+            transition: border 0.3s ease;
+        }
+
+        .month.current-month-box {
+            border: 2px solid #4ecdc4;
+            box-shadow: 0 0 16px rgba(78, 205, 196, 0.2);
+        }
+
+        .month-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 700;
+            font-size: 1.15em;
+            margin-bottom: 12px;
+            color: #ffd700;
+            border-bottom: 1px solid #2a2a48;
+            padding-bottom: 6px;
+        }
+        .current-badge {
+            background: #4ecdc4;
+            color: #101020;
+            font-size: 0.65em;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        /* Πλέγμα Ημερών */
+        .days-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 3px;
+            margin-bottom: 12px;
+        }
+        .day-header {
+            font-size: 0.78em;
+            font-weight: 600;
+            text-align: center;
+            color: #7a7a96;
+            padding-bottom: 4px;
+        }
+        .day {
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.86em;
+            border-radius: 6px;
+            background: #23233c;
+            cursor: pointer;
+            position: relative;
+            user-select: none;
+            transition: all 0.15s ease;
+        }
+        .day:hover {
+            transform: scale(1.06);
+            background: #343456;
+            z-index: 2;
+        }
+        .day.selected {
+            outline: 2px solid #4ecdc4;
+            background: #313158;
+        }
+        .day.today {
+            background: #ffd700 !important;
+            color: #101020 !important;
+            font-weight: 800;
+            border: 2px solid #ffffff;
+        }
+        .day.holiday-bg {
+            background: #ff5252;
+            color: white;
+            font-weight: 700;
+        }
+        .day.sunday {
+            color: #ff8a8a;
+        }
+        .day.has-nameday::after {
+            content: '';
+            width: 4px;
+            height: 4px;
+            background: #4ecdc4;
+            border-radius: 50%;
+            position: absolute;
+            bottom: 2px;
+        }
+        .day.today.has-nameday::after {
+            background: #101020;
+        }
+        .empty {
+            background: transparent;
+            cursor: default;
+        }
+        .empty:hover {
+            transform: none;
+            background: transparent;
+        }
+
+        /* Πλαίσιο Εορταζόντων Μήνα */
+        .month-info-banner {
+            margin-top: auto;
+            background: rgba(78, 205, 196, 0.08);
+            border-left: 3px solid #4ecdc4;
+            padding: 8px 10px;
+            border-radius: 4px;
+            font-size: 0.82em;
+            color: #e0e0e0;
+            line-height: 1.4;
+            min-height: 46px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            margin-bottom: 6px;
+        }
+        .info-title {
+            color: #4ecdc4;
+            font-weight: 600;
+            margin-bottom: 2px;
+            font-size: 0.9em;
+        }
+        .info-names {
+            color: #ffffff;
+            font-weight: 500;
+            word-break: break-word;
+        }
+        .info-none {
+            color: #7a7a96;
+            font-style: italic;
+        }
+        .info-holiday-pill {
+            display: inline-block;
+            background: #ff5252;
+            color: #fff;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            margin-right: 5px;
+            font-weight: bold;
+        }
+
+        /* Banner Αργιών */
+        .month-holiday-banner {
+            background: rgba(255, 107, 107, 0.1);
+            border-left: 3px solid #ff6b6b;
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 0.78em;
+            color: #ff9e9e;
+        }
+        .holiday-item { margin: 1px 0; font-weight: 500; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="page-header">
+        <h1>Ημερολόγιο & Εορτολόγιο 2027</h1>
+        <p>Κάντε κλικ σε οποιαδήποτε ημέρα για να δείτε ποιος γιορτάζει (κύρια ελληνικά ονόματα & κινητές εορτές 2027)</p>
+    </div>
+    <div class="months-grid" id="calendar"></div>
+</div>
+
+<script>
+    const YEAR = 2027;
+
+    // Αργίες & κινητές εορτές 2027 (Πάσχα: 2 Μαΐου 2027)
+    const holidays = {
+        '1-1': 'Πρωτοχρονιά',
+        '1-6': 'Θεοφάνεια',
+        '3-15': 'Καθαρή Δευτέρα',
+        '3-25': '25η Μαρτίου (Ευαγγελισμός)',
+        '4-30': 'Μεγάλη Παρασκευή',
+        '5-1': 'Πρωτομαγιά',
+        '5-2': 'Κυριακή του Πάσχα',
+        '5-3': 'Δευτέρα του Πάσχα',
+        '6-21': 'Αγίου Πνεύματος',
+        '8-15': 'Κοίμηση της Θεοτόκου',
+        '10-28': '28η Οκτωβρίου (Εθνική Εορτή)',
+        '12-25': 'Χριστούγεννα',
+        '12-26': 'Σύναξη της Θεοτόκου'
+    };
+
+    // Κύρια ελληνικά ονόματα από το eortologio.md (2027), συμπεριλαμβανομένων
+    // πολλαπλών ημερομηνιών εορτασμού όπου ισχύουν (π.χ. Μαρία/Μάριος, Γεώργιος, Κωνσταντίνος/Ελένη,
+    // Αναστάσιος/Αναστασία, Ιωάννης/Ιωάννα, Θεόδωρος/Θεοδώρα, Δημήτριος/Δήμητρα, Ειρήνη, Νικόλαος).
+    const namedays = {
+        // Ιανουάριος
+        '1-1': 'Βασίλειος, Βασίλης, Βασιλική, Βάσω, Βίκυ',
+        '1-6': 'Φώτιος, Φώτης, Φωτεινή, Φανή, Θεοφάνης, Ιορδάνης, Ουρανία, Ράνια',
+        '1-7': 'Ιωάννης, Γιάννης, Ιωάννα, Γιάννα, Πρόδρομος',
+        '1-8': 'Δομνίκη, Παρθένα',
+        '1-11': 'Θεοδόσιος, Θεοδόσης',
+        '1-12': 'Τατιανή, Τατιάνα',
+        '1-17': 'Αντώνιος, Αντώνης, Αντωνία, Τόνια',
+        '1-18': 'Αθανάσιος, Θανάσης, Αθανασία, Νάσος, Κύριλλος',
+        '1-19': 'Μακάριος',
+        '1-20': 'Ευθύμιος, Ευθύμης, Ευθυμία',
+        '1-21': 'Μάξιμος, Νεόφυτος, Αγνή, Ευγένιος',
+        '1-22': 'Αναστάσιος, Τάσος, Αναστασία, Τιμόθεος, Τίμος',
+        '1-23': 'Διονύσιος, Διονύσης, Διονυσία, Κλήμης',
+        '1-25': 'Γρηγόριος, Γρηγόρης, Μαργαρίτα, Ρίτα',
+        '1-26': 'Ξενοφών, Ξένια',
+        '1-27': 'Χρυσόστομος',
+        '1-30': 'Τριών Ιεραρχών (Χρυσή, Χρύσα)',
+
+        // Φεβρουάριος
+        '2-1': 'Τρύφων, Τρύφωνας',
+        '2-2': 'Υπαπαντή (Μαρούλα)',
+        '2-3': 'Σταμάτης, Σταματία, Συμεών, Σίμος',
+        '2-4': 'Ισίδωρος, Δώρα',
+        '2-5': 'Αγαθή',
+        '2-6': 'Φώτιος, Φώτης, Φωτεινή',
+        '2-7': 'Λουκάς, Παρθένιος',
+        '2-8': 'Ζαχαρίας, Μάρθα',
+        '2-9': 'Νικηφόρος, Παγκράτιος',
+        '2-10': 'Χαράλαμπος, Χάρης, Μπάμπης, Χαρίκλεια, Χαρά',
+        '2-11': 'Βλάσιος, Θεοδώρα, Δώρα, Αυγή',
+        '2-12': 'Μελέτιος',
+        '2-14': 'Βαλεντίνος, Βαλεντίνα, Χλόη',
+        '2-17': 'Θεόδωρος, Θοδωρής, Θεοδώρα, Δώρα',
+        '2-18': 'Λέων, Λέοντας',
+        '2-19': 'Φιλοθέη',
+        '2-23': 'Πολύκαρπος, Πολυχρόνης',
+        '2-26': 'Πορφύριος, Σεβαστιανός, Φωτεινή, Ανατολή',
+
+        // Μάρτιος
+        '3-1': 'Ευδοκία, Εύη, Πάρης',
+        '3-3': 'Νίκη, Κλεονίκη',
+        '3-4': 'Γεράσιμος, Μάκης (Τσικνοπέμπτη)',
+        '3-7': 'Ευγένιος',
+        '3-9': 'Σαράντης, Σαράντω, Σμαράγδα, Ηλιάνα (Αγίων 40 Μαρτύρων)',
+        '3-11': 'Θεοδώρα, Δώρα, Σωφρόνιος',
+        '3-12': 'Θεοφάνης, Φάνης, Θεοφανία',
+        '3-13': 'Μάριος',
+        '3-16': 'Χριστόδουλος, Ιουλιανός',
+        '3-17': 'Αλέξιος, Αλέξης, Αλεξία',
+        '3-19': 'Χρύσανθος, Χρυσάνθη',
+        '3-20': 'Θεόδωρος, Θοδωρής, Θεοδώρα, Δώρα',
+        '3-21': 'Ορθοδοξία, Ρωξάνη',
+        '3-25': 'Ευάγγελος, Βαγγέλης, Ευαγγελία, Εύα, Αγγελική, Άγγελος',
+        '3-27': 'Λυδία, Μακεδονία',
+        '3-28': 'Γρηγόρης, Γρηγόριος',
+
+        // Απρίλιος
+        '4-2': 'Τίτος',
+        '4-5': 'Αργυρώ, Ρούλα',
+        '4-6': 'Ευτυχία, Ευτύχιος',
+        '4-10': 'Μάξιμος, Διονύσιος, Ηρακλής, Σωκράτης, Τιμόθεος',
+        '4-12': 'Ακάκιος, Ανθούσα, Νεόφυτος',
+        '4-13': 'Μαρτίνος, Μαρτίνα',
+        '4-14': 'Σάββας, Θωμαΐς',
+        '4-15': 'Λεωνίδας',
+        '4-16': 'Γαλήνη, Νίκη',
+        '4-19': 'Φιλίππα',
+        '4-21': 'Αλεξάνδρα, Αλεξία',
+        '4-24': 'Λάζαρος, Αχιλλέας, Ελισάβετ, Βαλεντίνα (Σάββατο του Λαζάρου)',
+        '4-25': 'Βάιος, Βάγια, Δάφνη, Νίκη (Κυριακή των Βαΐων)',
+        '4-29': 'Ιάσων',
+        '4-30': 'Ιάκωβος, Αργυρή, Ρούλα (Μεγάλη Παρασκευή)',
+
+        // Μάιος
+        '5-1': 'Ιερεμίας, Ισιδώρα, Δώρα (Μεγάλο Σάββατο)',
+        '5-2': 'Αναστάσιος, Τάσος, Αναστασία, Νατάσα, Πασχάλης, Λάμπρος, Λαμπρινή, Αθανάσιος (Άγιο Πάσχα)',
+        '5-3': 'Γεώργιος, Γιώργος, Γεωργία, Γωγώ (Αγίου Γεωργίου)',
+        '5-4': 'Ραφαήλ, Ραφαέλα, Νικόλαος, Νίκος, Ειρήνη, Ρένα, Μάρκος',
+        '5-5': 'Ειρήνη, Ρένα, Ειρηναίος, Εφραίμ',
+        '5-7': 'Ζωή, Ζήσης, Πηγή (Ζωοδόχου Πηγής)',
+        '5-8': 'Αρσένιος, Θεολόγος, Θεολογία',
+        '5-9': 'Χριστόφορος, Θωμάς',
+        '5-11': 'Μεθόδιος, Ολυμπία, Ευφροσύνη, Φρόσω',
+        '5-12': 'Θεόδωρος, Θεοδώρα, Δώρα',
+        '5-13': 'Γλυκερία, Σέργιος',
+        '5-14': 'Αριστοτέλης, Ισιδώρα',
+        '5-15': 'Αχιλλέας, Παχώμιος',
+        '5-17': 'Ανδρόνικος, Σόλων',
+        '5-18': 'Ιουλία, Γιούλη, Γαλάτεια',
+        '5-19': 'Πατρίκιος, Μένανδρος',
+        '5-20': 'Λυδία',
+        '5-21': 'Κωνσταντίνος, Κώστας, Κωνσταντίνα, Ντίνα, Ελένη, Έλενα, Λένα',
+        '5-22': 'Αιμιλία, Έμιλυ, Έμμα',
+        '5-24': 'Φωτεινή, Χριστιανός',
+        '5-27': 'Ιωάννης ο Ρώσος, Αλύπιος',
+        '5-29': 'Θεοδοσία, Ολιβία',
+
+        // Ιούνιος
+        '6-2': 'Μαρίνος, Νικηφόρος',
+        '6-3': 'Υπατία',
+        '6-4': 'Μάρθα',
+        '6-5': 'Δωροθέα, Απόλλων',
+        '6-6': 'Ιλαρίων',
+        '6-7': 'Παναγής, Σεβαστιανή',
+        '6-8': 'Καλλιόπη, Πόπη',
+        '6-10': 'Νεφέλη (Ανάληψη)',
+        '6-11': 'Βαρθολομαίος, Βαρνάβας, Λουκάς',
+        '6-12': 'Ονούφριος',
+        '6-14': 'Ελισσαίος, Νήφων',
+        '6-15': 'Αυγουστίνος, Ιερώνυμος, Μόνικα',
+        '6-18': 'Έρασμος, Λεόντιος',
+        '6-19': 'Παΐσιος, Ιούδας',
+        '6-20': 'Μεθόδιος, Έκτορας',
+        '6-21': 'Τριάδα, Αφροδίσιος (Αγίου Πνεύματος)',
+        '6-22': 'Ευσέβιος, Ζήνα',
+        '6-24': 'Ερρίκος, Έρικ (Γενέθλιον Τιμίου Προδρόμου)',
+        '6-26': 'Μακάριος',
+        '6-27': 'Αγίων Πάντων (Σαμψών)',
+        '6-28': 'Ανάργυρος, Γερμανός',
+        '6-29': 'Πέτρος, Παύλος, Παυλίνα',
+        '6-30': 'Απόστολος, Αποστόλης, Τόλης, Αποστολία',
+
+        // Ιούλιος
+        '7-1': 'Κοσμάς, Δαμιανός, Ανάργυρος, Μαυρίκιος',
+        '7-3': 'Ανατόλιος, Υάκινθος',
+        '7-7': 'Κυριακή, Κική, Κορίνα, Οδυσσέας',
+        '7-8': 'Προκόπιος, Προκόπης, Θεόφιλος',
+        '7-9': 'Παγκράτιος',
+        '7-10': 'Αμαλία',
+        '7-11': 'Ευφημία, Όλγα',
+        '7-12': 'Παΐσιος, Βερονίκη, Βέρα',
+        '7-13': 'Σάρα',
+        '7-14': 'Νικόδημος',
+        '7-15': 'Βλαδίμηρος, Κήρυκος',
+        '7-17': 'Μαρίνα, Μαρίνος, Αλίκη, Αλεξάνδρα',
+        '7-18': 'Αιμιλιανός, Αιμιλία, Έμμυ',
+        '7-19': 'Μακρίνα, Γαρυφαλλιά',
+        '7-20': 'Ηλίας, Ηλιάνα, Λίας',
+        '7-22': 'Μαγδαληνή, Μάγδα, Μενέλαος',
+        '7-24': 'Χριστίνα, Χριστιάνα',
+        '7-25': 'Άννα, Άννα-Μαρία, Ολυμπία',
+        '7-26': 'Παρασκευή, Εύη, Παρασκευάς, Πάρης',
+        '7-27': 'Παντελεήμων, Παντελής',
+        '7-28': 'Ειρήνη Χρυσοβαλάντου, Βαλάντης, Χρυσοβαλάντω, Αυξέντιος',
+        '7-30': 'Ανδρόνικος, Σιλουανός',
+        '7-31': 'Ιωσήφ, Σήφης, Ευδόκιμος',
+
+        // Αύγουστος
+        '8-1': 'Κασσάνδρα, Μάρκελος',
+        '8-3': 'Σαλώμη',
+        '8-6': 'Σωτήριος, Σωτήρης, Σωτηρία, Σώτος',
+        '8-7': 'Αστέριος',
+        '8-8': 'Μύρων, Τριαντάφυλλος',
+        '8-10': 'Λαυρέντιος, Ηρώ, Ιππόλυτος',
+        '8-15': 'Μαρία, Μάριος, Παναγιώτης, Πάνος, Παναγιώτα, Γιώτα, Δέσποινα',
+        '8-16': 'Γεράσιμος, Σταμάτης, Σταματία, Απόστολος, Σαράντης, Σεραφείμ',
+        '8-17': 'Μύρων, Στράτος',
+        '8-18': 'Αρσένιος, Φλώρα, Λαύρος',
+        '8-20': 'Σαμουήλ, Ορέστης, Θεοχάρης',
+        '8-24': 'Ευτυχία, Ευτύχιος (Κοσμάς ο Αιτωλός)',
+        '8-25': 'Βαρθολομαίος, Τίτος',
+        '8-26': 'Αδριανός, Ναταλία',
+        '8-27': 'Φανούριος, Φανούρης, Φανουρία, Φανή',
+        '8-30': 'Αλέξανδρος, Αλέκος, Αλέξης, Αλεξάνδρα, Αλεξία',
+
+        // Σεπτέμβριος
+        '9-1': 'Αθηνά, Αφροδίτη, Ασπασία, Αντιγόνη, Θάλεια, Κλειώ, Κλεοπάτρα, Πηνελόπη, Διαμαντής, Αδαμαντία, Συμεών, Μελέτιος',
+        '9-2': 'Μάμας',
+        '9-3': 'Άνθιμος, Φοίβος, Φοίβη, Αριστέα',
+        '9-4': 'Ερμιόνη, Μωυσής, Ρόζα',
+        '9-5': 'Ζαχαρίας, Ζάχος',
+        '9-7': 'Κασσιανή, Σώζων',
+        '9-8': 'Δέσποινα, Τσαμπίκος, Τσαμπίκα (Γέννηση Θεοτόκου)',
+        '9-9': 'Ιωακείμ, Μάκης',
+        '9-10': 'Κλήμης, Πουλχερία',
+        '9-11': 'Εύα, Ευανθία',
+        '9-13': 'Αριστείδης, Άρης, Κορνήλιος',
+        '9-14': 'Σταύρος, Σταυρούλα (Ύψωση Τιμίου Σταυρού)',
+        '9-15': 'Νικήτας, Βησσαρίων',
+        '9-16': 'Ευφημία, Μελιτίνη, Μελίνα',
+        '9-17': 'Σοφία, Σόνια, Πίστη, Ελπίδα, Αγάπη, Αγάπιος',
+        '9-18': 'Αριάδνη, Ευμένιος',
+        '9-20': 'Ευστάθιος, Στάθης, Ευσταθία',
+        '9-21': 'Ιωνάς',
+        '9-22': 'Λουίζα, Φωκάς',
+        '9-23': 'Πολυξένη, Ξένη, Ξανθή, Ίρις',
+        '9-24': 'Θέκλα, Μυρτώ, Μυρσίνη, Περσεφόνη',
+        '9-25': 'Ευφροσύνη, Φρόσω',
+        '9-26': 'Θεολόγος, Θεολογία',
+        '9-27': 'Καλλίστρατος, Ακυλίνα',
+        '9-28': 'Χαρίτων',
+        '9-29': 'Κυριάκος',
+        '9-30': 'Στράτος, Στρατής',
+
+        // Οκτώβριος
+        '10-1': 'Ρωμανός, Ανανίας',
+        '10-2': 'Κυπριανός, Κυπριανή, Ιουστίνα',
+        '10-3': 'Διονύσιος, Διονύσης, Διονυσία, Ντένης',
+        '10-4': 'Ιερόθεος, Βέρα',
+        '10-5': 'Χαριτίνη, Μεθοδία, Ερμογένης',
+        '10-6': 'Θωμάς',
+        '10-7': 'Σέργιος, Σεργία, Πολυχρόνης',
+        '10-8': 'Πελαγία',
+        '10-9': 'Αβραάμ',
+        '10-10': 'Ευλάμπιος, Ευλαμπία',
+        '10-12': 'Ανδρομάχη, Συμεών, Βαλάντης',
+        '10-13': 'Χρυσή, Χρύσα, Φλωρεντία',
+        '10-14': 'Ιγνάτιος, Γερβάσιος',
+        '10-15': 'Λουκιανός',
+        '10-18': 'Λουκάς, Λουκία, Μαρίνος',
+        '10-19': 'Κλεοπάτρα, Κλειώ',
+        '10-20': 'Αρτέμιος, Άρτεμις, Γεράσιμος, Ματρώνα',
+        '10-21': 'Σωκράτης, Χριστόδουλος, Ούρσουλα',
+        '10-22': 'Αβέρκιος',
+        '10-23': 'Ιάκωβος',
+        '10-24': 'Σεβαστιανή, Σεβαστή',
+        '10-25': 'Χρυσάνθη, Χρυσάφης',
+        '10-26': 'Δημήτριος, Δημήτρης, Δήμητρα, Μίμης, Μήτσος, Δήμος',
+        '10-27': 'Νέστωρ',
+        '10-28': 'Νεφέλη, Ευνίκη',
+        '10-29': 'Αναστασία, Νατάσα, Μελίνα, Αβραάμ',
+        '10-30': 'Αστέριος, Ζηνοβία, Ζήνα',
+        '10-31': 'Νάρκισσος',
+
+        // Νοέμβριος
+        '11-1': 'Κοσμάς, Δαμιανός, Ανάργυρος, Δαβίδ, Διόνυσος',
+        '11-4': 'Ιωαννίκιος',
+        '11-5': 'Λίνα, Σίλβια, Γαλακτίων',
+        '11-6': 'Λεονάρδος',
+        '11-7': 'Ερνέστος',
+        '11-8': 'Μιχαήλ, Μιχάλης, Γαβριήλ, Άγγελος, Αγγελική, Άντζελα, Ταξιάρχης, Ραφαήλ, Σταμάτης, Στρατής, Σεραφείμ',
+        '11-9': 'Νεκτάριος, Νεκταρία',
+        '11-10': 'Αρσένιος, Ορέστης',
+        '11-11': 'Μηνάς, Βίκτωρ, Βίκτωρας, Βικτωρία',
+        '11-12': 'Νείλος',
+        '11-13': 'Χρυσόστομος, Δαμασκηνός',
+        '11-14': 'Φίλιππος, Γρηγόρης',
+        '11-16': 'Ματθαίος, Ιφιγένεια',
+        '11-17': 'Γεννάδιος',
+        '11-18': 'Πλάτων, Πλάτωνας',
+        '11-21': 'Μαρία, Μάριος, Δέσποινα, Μαίρη, Βιργινία (Εισόδια Θεοτόκου)',
+        '11-22': 'Βαλέριος, Βαλέρια, Κικιλία, Σεσίλια, Φιλήμων, Ιάκωβος',
+        '11-23': 'Αμφιλόχιος',
+        '11-25': 'Αικατερίνη, Κατερίνα, Κάτια, Μερκούριος',
+        '11-26': 'Στυλιανός, Στέλιος, Στέλλα, Στυλιανή, Στέργιος, Νίκων',
+        '11-29': 'Φαίδρα',
+        '11-30': 'Ανδρέας, Ανδριάνα',
+
+        // Δεκέμβριος
+        '12-1': 'Ναούμ, Φιλαρέτη, Αρετή, Θεόκλητος',
+        '12-2': 'Πορφύριος, Σόλων, Μερόπη',
+        '12-3': 'Γλυκέριος',
+        '12-4': 'Βαρβάρα, Ρούλα, Σεραφείμ',
+        '12-5': 'Σάββας, Διογένης',
+        '12-6': 'Νικόλαος, Νίκος, Νικολέτα, Νικόλ',
+        '12-7': 'Αμβρόσιος, Αμβροσία',
+        '12-8': 'Πατάπιος',
+        '12-9': 'Άννα, Αννίτα',
+        '12-12': 'Σπυρίδων, Σπύρος, Σπυριδούλα, Σπήλιος',
+        '12-13': 'Ευστράτιος, Στράτος, Στρατής, Ευστρατία, Αυξέντιος, Ευγένιος, Ορέστης, Λουκία',
+        '12-14': 'Λευκή, Αρριανός',
+        '12-15': 'Ελευθέριος, Λευτέρης, Ελευθερία, Ανθή, Σωσάννα',
+        '12-16': 'Θεοφανώ, Μόδεστος',
+        '12-17': 'Δανιήλ, Διονύσιος, Διονύσης (Ζακύνθου), Ανανίας',
+        '12-18': 'Σεβαστιανός, Φλώρα, Φλώρος',
+        '12-19': 'Αγλαΐα, Άρης, Ιακώβ, Ιωσήφ',
+        '12-20': 'Ιγνάτιος',
+        '12-21': 'Θεμιστοκλής, Θέμης, Ιουλία, Γιούλη',
+        '12-22': 'Αναστασία, Νατάσα, Τασία, Σία',
+        '12-23': 'Νήφων',
+        '12-24': 'Ευγενία, Τζένη',
+        '12-25': 'Χρήστος, Χρίστος, Χριστίνα, Χριστιάνα, Εμμανουήλ, Μανώλης, Μανουέλα, Χρύσα, Χρυσή',
+        '12-26': 'Εμμανουήλ, Μανώλης, Κωνστάντιος, Κωνσταντία, Χαριτωμένη',
+        '12-27': 'Στέφανος, Στεφανία, Στέφη, Μαυρίκιος',
+        '12-28': 'Θεόφιλος, Δόμνα',
+        '12-29': 'Βενιαμίν',
+        '12-30': 'Γεδεών, Ανυσία',
+        '12-31': 'Μελανία, Μέλανη'
+    };
+
+    const monthNames = [
+        'Ιανουάριος', 'Φεβρουάριος', 'Μάρτιος', 'Απρίλιος', 'Μάιος', 'Ιούνιος',
+        'Ιούλιος', 'Αύγουστος', 'Σεπτέμβριος', 'Οκτώβριος', 'Νοέμβριος', 'Δεκέμβριος'
+    ];
+    const dayNames = ['Δε', 'Τρ', 'Τε', 'Πε', 'Πα', 'Σα', 'Κυ'];
+    const dayNamesFull = ['Κυριακή', 'Δευτέρα', 'Τρίτη', 'Τετάρτη', 'Πέμπτη', 'Παρασκευή', 'Σάββατο'];
+
+    const revertTimers = {};
+
+    function renderMonthNameday(m, day, isDefault = false) {
+        const infoDiv = document.getElementById(`nameday-box-${m}`);
+        if (!infoDiv) return;
+
+        const today = new Date();
+        const isCurrentMonth = (today.getFullYear() === YEAR && today.getMonth() === m);
+        const isToday = isCurrentMonth && (today.getDate() === day);
+
+        if (!day) {
+            infoDiv.innerHTML = `<span class="info-none">Κάντε κλικ σε μια ημέρα για να δείτε εορτάζοντες</span>`;
+            return;
+        }
+
+        const dKey = `${m + 1}-${day}`;
+        const name = namedays[dKey];
+        const holiday = holidays[dKey];
+        const dateObj = new Date(YEAR, m, day);
+        const dayName = dayNamesFull[dateObj.getDay()];
+
+        let titleText = isToday
+            ? `✨ Σήμερα, ${dayName} ${day} ${monthNames[m]}`
+            : `📅 ${dayName} ${day} ${monthNames[m]}`;
+
+        let html = `<div class="info-title">${titleText}:</div><div class="info-names">`;
+
+        if (holiday) {
+            html += `<span class="info-holiday-pill">🚩 ${holiday}</span>`;
+        }
+        if (name) {
+            html += `🎉 ${name}`;
+        } else if (!holiday) {
+            html += `<span class="info-none">Δεν υπάρχει κάποια γνωστή γιορτή</span>`;
+        }
+        html += `</div>`;
+
+        infoDiv.innerHTML = html;
+
+        if (!isDefault) {
+            if (revertTimers[m]) clearTimeout(revertTimers[m]);
+
+            revertTimers[m] = setTimeout(() => {
+                const monthEl = document.getElementById(`month-${m}`);
+                if (monthEl) {
+                    monthEl.querySelectorAll('.day.selected').forEach(el => el.classList.remove('selected'));
+                }
+                if (isCurrentMonth) {
+                    renderMonthNameday(m, today.getDate(), true);
+                } else {
+                    renderMonthNameday(m, null, true);
+                }
+            }, 4000);
+        }
+    }
+
+    function createCalendar() {
+        const calendar = document.getElementById('calendar');
+        const today = new Date();
+        const currentYear = today.getFullYear();
+        const currentMonth = today.getMonth();
+        const currentDay = today.getDate();
+
+        for (let m = 0; m < 12; m++) {
+            const isThisMonth = (currentYear === YEAR && m === currentMonth);
+            const mDiv = document.createElement('div');
+            mDiv.className = `month ${isThisMonth ? 'current-month-box' : ''}`;
+            mDiv.id = `month-${m}`;
+
+            const badgeHtml = isThisMonth ? `<span class="current-badge">Τρέχων Μήνας</span>` : '';
+            mDiv.innerHTML = `
+                <div class="month-header">
+                    <span>${monthNames[m]} ${YEAR}</span>
+                    ${badgeHtml}
+                </div>
+            `;
+
+            const grid = document.createElement('div');
+            grid.className = 'days-grid';
+            dayNames.forEach(dn => grid.innerHTML += `<div class="day-header">${dn}</div>`);
+
+            const first = new Date(YEAR, m, 1).getDay();
+            const daysInM = new Date(YEAR, m + 1, 0).getDate();
+            const start = first === 0 ? 6 : first - 1;
+
+            for (let i = 0; i < start; i++) {
+                grid.innerHTML += '<div class="day empty"></div>';
+            }
+
+            let monthHolidays = [];
+
+            for (let day = 1; day <= daysInM; day++) {
+                const isToday = (isThisMonth && currentDay === day);
+                const isSunday = new Date(YEAR, m, day).getDay() === 0;
+                const dKey = `${m + 1}-${day}`;
+                const hasNames = !!namedays[dKey];
+
+                let hClass = "";
+                if (holidays[dKey]) {
+                    hClass = "holiday-bg";
+                    monthHolidays.push(`${day}: ${holidays[dKey]}`);
+                }
+
+                const dayEl = document.createElement('div');
+                dayEl.className = `day ${isToday ? 'today' : ''} ${isSunday ? 'sunday' : ''} ${hClass} ${hasNames ? 'has-nameday' : ''}`;
+                dayEl.textContent = day;
+
+                dayEl.addEventListener('click', () => {
+                    const parentMonth = document.getElementById(`month-${m}`);
+                    parentMonth.querySelectorAll('.day.selected').forEach(el => el.classList.remove('selected'));
+                    dayEl.classList.add('selected');
+                    renderMonthNameday(m, day, false);
+                });
+
+                grid.appendChild(dayEl);
+            }
+            mDiv.appendChild(grid);
+
+            const namedayBox = document.createElement('div');
+            namedayBox.className = 'month-info-banner';
+            namedayBox.id = `nameday-box-${m}`;
+            mDiv.appendChild(namedayBox);
+
+            if (monthHolidays.length > 0) {
+                const hBanner = document.createElement('div');
+                hBanner.className = 'month-holiday-banner';
+                monthHolidays.forEach(h => {
+                    hBanner.innerHTML += `<div class="holiday-item">🚩 ${h}</div>`;
+                });
+                mDiv.appendChild(hBanner);
+            }
+
+            calendar.appendChild(mDiv);
+
+            if (isThisMonth) {
+                renderMonthNameday(m, currentDay, true);
+            } else {
+                renderMonthNameday(m, null, true);
+            }
+        }
+
+        if (currentYear === YEAR) {
+            const targetMonthEl = document.getElementById(`month-${currentMonth}`);
+            if (targetMonthEl) {
+                setTimeout(() => {
+                    targetMonthEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 150);
+            }
+        }
+    }
+
+    createCalendar();
+</script>
+</body>
+</html>
