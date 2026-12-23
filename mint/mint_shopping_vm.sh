@@ -242,7 +242,7 @@ phase_debloat() {
     'rhythmbox*' hypnotix celluloid \
     xfce4-appfinder unfold xepub gnome-calculator 'xreader*' 'xviewer*' sticky warpinator \
     'libreoffice*' python3-uno uno-libs-private ure \
-    'vlc*' parole xfburn quodlibet mintstick 'thunderbird*'
+    'vlc*' parole xfburn quodlibet mintstick 'thunderbird*' lynis
 
   # Μέσα σε VM δεν χρειάζονται
   purge_group "Περιττά σε VM" openssh-server qemu-guest-agent smartmontools rclone
@@ -470,7 +470,7 @@ phase_apps() {
     gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
   install_group "Flameshot" flameshot
   install_group "Fonts" fonts-inter fonts-jetbrains-mono && fc-cache -f >/dev/null 2>&1
-  install_group "Εργαλεία ασφαλείας" needrestart debsums lynis ufw unattended-upgrades
+  install_group "Εργαλεία ασφαλείας" needrestart debsums ufw unattended-upgrades
   case "$KEEPASSXC_SOURCE" in
     ppa|ubuntu) install_group "KeePassXC" keepassxc
                 info "KeePassXC Candidate: $(apt-cache policy keepassxc | awk '/Candidate:/{print $2}')" ;;
@@ -1097,11 +1097,6 @@ PY
     bad=$(grep -iE 'ubuntu\.com|canonical|linuxmint\.com|metrics|telemetry|popcon' <<<"$dns" | grep -viE 'archive\.ubuntu|security\.ubuntu|packages\.linuxmint|ports\.ubuntu' || true)
     [[ -z "$bad" ]]; res "Καμία επικοινωνία με servers τηλεμετρίας/Canonical (εκτός repos)" $?
     rm -f "$raw"
-  fi
-
-  if command -v lynis >/dev/null 2>&1; then
-    say; say "--- Lynis"
-    sudo lynis audit system --quick --no-colors 2>&1 | grep -E 'Hardening index|Tests performed|Suggestions \(|warnings|Warnings \(' | sed 's/^/  /'
   fi
   say; say "  ΣΥΝΟΛΟ: PASS=$PASS  FAIL=$FAIL"
 }
