@@ -462,7 +462,7 @@ phase_apps() {
   command -v rclone >/dev/null 2>&1 && info "rclone: ήδη εγκατεστημένο" || install_group "rclone" rclone
   install_group "QEMU/KVM" qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients virtinst \
     virt-manager ovmf swtpm swtpm-tools
-  install_group "Εργαλεία ασφαλείας" needrestart debsums lynis ufw unattended-upgrades nftables
+  install_group "Εργαλεία ασφαλείας" needrestart debsums ufw unattended-upgrades nftables
   install_group "SMART (υγεία δίσκου)" smartmontools
   case "$KEEPASSXC_SOURCE" in
     ppa|ubuntu) install_group "KeePassXC" keepassxc
@@ -1196,10 +1196,6 @@ PY
     rm -f "$raw"
   fi
 
-  if command -v lynis >/dev/null 2>&1; then
-    say; say "--- Lynis"
-    sudo lynis audit system --quick --no-colors 2>&1 | grep -E 'Hardening index|Tests performed|Suggestions \(|warnings|Warnings \(' | sed 's/^/  /'
-  fi
   say; say "  ΣΥΝΟΛΟ: PASS=$PASS  FAIL=$FAIL"
 }
 
