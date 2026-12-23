@@ -33,9 +33,7 @@ DISABLE_IPV6="yes"              # το loopback ::1 μένει πάντα ενε
 ENABLE_UNATTENDED="yes"         # αυτόματα security updates (μόνο Ubuntu security)
 DISABLE_FWUPD_REFRESH="no"      # "yes" αν ΔΕΝ θες firmware updates από LVFS
 INSTALL_UPGRADE_BUTTON="yes"    # εικονίδιο "System Full Upgrade" χωρίς κωδικό
-CONFIGURE_TIMESHIFT="yes"       # snapshots συστήματος: 2 εβδομαδιαία + 2 μηνιαία (χωρίς home και δίσκους VMs)
 AUTO_LOGIN_FULL_UPGRADE="yes"   # αθόρυβο full-upgrade 15" μετά το login (και κάθε 6 ώρες) (θέλει INSTALL_UPGRADE_BUTTON="yes")
-CLEAR_ON_EXIT="yes"             # ο Firefox σβήνει cookies/history στο κλείσιμο
 START_DELAY=10                  # δευτερόλεπτα αναμονής πριν ξεκινήσει (Ctrl+C για ακύρωση)
 
 # ============================== ΒΟΗΘΗΤΙΚΑ ===================================
@@ -99,7 +97,7 @@ installed_pkgs() {  # επιστρέφει όσα από τα ορίσματα/g
 }
 
 # Κρίσιμα πακέτα: αν μια προσομοίωση αφαίρεσης τα αγγίζει, το βήμα ΠΑΡΑΛΕΙΠΕΤΑΙ.
-CRIT_NAMES='xserver-xorg|xserver-xorg-core|xserver-xorg-input-libinput|xinit|x11-xserver-utils|xfce4-panel|xfce4-session|xfce4-settings|xfwm4|xfdesktop4|thunar|thunar-data|lightdm|slick-greeter|network-manager|network-manager-gnome|xfce4-terminal|xed|timeshift|google-chrome-stable|sudo|sudo-rs|systemd|systemd-sysv|apt|dpkg|spice-vdagent|gvfs|gvfs-backends|gvfs-daemons|udisks2|xfce-polkit|polkitd|pipewire|wireplumber|pavucontrol|mintsystem|mintupdate|mintinstall|mintsources|mintreport|mintdrivers|xapp-sn-watcher|xfce4-power-manager|xfce4-notifyd|xfce4-pulseaudio-plugin|xdg-desktop-portal|xdg-desktop-portal-gtk|ufw|libc6|libsystemd0|shim-signed|ubuntu-drivers-common|cryptsetup|cryptsetup-initramfs|efibootmgr|dbus|dbus-daemon|dbus-user-session|udev|bash|coreutils|libpam-runtime|login|passwd'
+CRIT_NAMES='xserver-xorg|xserver-xorg-core|xserver-xorg-input-libinput|xinit|x11-xserver-utils|xfce4-panel|xfce4-session|xfce4-settings|xfwm4|xfdesktop4|thunar|thunar-data|lightdm|slick-greeter|network-manager|network-manager-gnome|xfce4-terminal|xed|google-chrome-stable|sudo|sudo-rs|systemd|systemd-sysv|apt|dpkg|spice-vdagent|gvfs|gvfs-backends|gvfs-daemons|udisks2|xfce-polkit|polkitd|pipewire|wireplumber|pavucontrol|mintsystem|mintupdate|mintinstall|mintsources|mintreport|mintdrivers|xapp-sn-watcher|xfce4-power-manager|xfce4-notifyd|xfce4-pulseaudio-plugin|xdg-desktop-portal|xdg-desktop-portal-gtk|ufw|libc6|libsystemd0|shim-signed|ubuntu-drivers-common|cryptsetup|cryptsetup-initramfs|efibootmgr|dbus|dbus-daemon|dbus-user-session|udev|bash|coreutils|libpam-runtime|login|passwd'
 CRIT="^(${CRIT_NAMES}|linux-image-.*|linux-modules-.*|linux-headers-.*|linux-firmware.*|grub-.*)(:[a-z0-9]+)?$"
 # Πακέτα που ΔΕΝ πρέπει να επιστρέψουν ως εξαρτήσεις κατά τις εγκαταστάσεις
 BADPKG='^(avahi-daemon|libnss-mdns|ipp-usb|cups|cups-browsed|cups-daemon|bluez|blueman|snapd|flatpak|modemmanager|thermald|fprintd|brltty|gamemode|gamemode-daemon|yt-dlp)(:[a-z0-9]+)?$|:i386$'
@@ -242,7 +240,8 @@ phase_debloat() {
     'rhythmbox*' hypnotix celluloid \
     xfce4-appfinder unfold xepub gnome-calculator 'xreader*' 'xviewer*' sticky warpinator \
     'libreoffice*' python3-uno uno-libs-private ure \
-    'vlc*' parole xfburn quodlibet mintstick 'thunderbird*' lynis
+    'vlc*' parole xfburn quodlibet mintstick 'thunderbird*' lynis flameshot \
+    gstreamer1.0-libav gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly unrar mint-meta-codecs
 
   # Μέσα σε VM δεν χρειάζονται
   purge_group "Περιττά σε VM" openssh-server qemu-guest-agent smartmontools rclone
@@ -266,6 +265,11 @@ phase_debloat() {
     yt-dlp flatpak speech-dispatcher speech-dispatcher-audio-plugins speech-dispatcher-espeak-ng \
     python3-speechd espeak-ng-data ecryptfs-utils friendly-recovery \
     pix pix-data drawing catfish onboard onboard-common gucharmap gnome-font-viewer mintbackup
+
+  # Timeshift: σβήνονται τα snapshots, το cron και το πακέτο (snapshots κρατάς από τον host)
+  command -v timeshift >/dev/null 2>&1 && sudo timeshift --delete-all --scripted >/dev/null 2>&1
+  purge_group "Timeshift" timeshift
+  sudo rm -f /etc/cron.d/timeshift-hourly /etc/cron.d/timeshift-boot
 
   # (δ) avahi + libnss-mdns + ipp-usb: αν η αφαίρεση δεν είναι καθαρή => mask (δεν τρέχει ποτέ)
   if ! purge_group "avahi/mDNS" avahi-daemon 'avahi-daemon:*' libnss-mdns 'libnss-mdns:*' ipp-usb; then
@@ -466,9 +470,7 @@ phase_upgrade() {
 phase_apps() {
   hdr "4) ΕΦΑΡΜΟΓΕΣ"
   install_group "Browsers" firefox firefox-l10n-el google-chrome-stable
-  install_group "Codecs" ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-    gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
-  install_group "Flameshot" flameshot
+  install_group "FFmpeg" ffmpeg
   install_group "Fonts" fonts-inter fonts-jetbrains-mono && fc-cache -f >/dev/null 2>&1
   install_group "Εργαλεία ασφαλείας" needrestart debsums ufw unattended-upgrades
   case "$KEEPASSXC_SOURCE" in
@@ -479,7 +481,7 @@ phase_apps() {
   if [[ "$INSTALL_RISTRETTO" == "yes" ]]; then install_group "Ristretto" ristretto; fi
   # Εξαρτήσεις του δικού σου zip_selected.sh (zip, xenity/zenity, notify-send) + πλήρης αποσυμπίεση (.zip, .7z, .rar)
   install_group "Εξαρτήσεις zip_selected.sh" zip unzip xenity zenity libnotify-bin
-  install_group "Αρχειοθέτηση (xarchiver)" xarchiver thunar-archive-plugin 7zip unrar
+  install_group "Αρχειοθέτηση (xarchiver)" xarchiver thunar-archive-plugin 7zip
 
   if grep -q '^vendor_id.*GenuineIntel' /proc/cpuinfo; then
     install_group "Intel microcode" intel-microcode
@@ -537,9 +539,6 @@ rem=$(grep -E '^(Remv|Purg) ' <<<"$sim")
 if [[ -n "$rem" ]]; then
   echo "ΔΙΑΚΟΠΗ: το upgrade θα αφαιρούσε πακέτα:"; echo "$rem"; exit 1
 fi
-if grep -q '^Inst ' <<<"$sim" && command -v timeshift >/dev/null; then
-  timeshift --create --scripted --tags M --comments "πριν το full upgrade" || { echo "ΔΙΑΚΟΠΗ: απέτυχε το snapshot."; exit 1; }
-fi
 systemd-inhibit --what=shutdown:sleep --why="Αναβάθμιση συστήματος" apt-get -y "${A[@]}" full-upgrade 9>&- || { echo "Αποτυχία upgrade."; exit 1; }
 echo "Ολοκληρώθηκε."
 [[ -f /var/run/reboot-required ]] && { echo "Χρειάζεται reboot."; notify "Ολοκληρώθηκε. Χρειάζεται reboot."; }
@@ -567,52 +566,6 @@ Terminal=false
 DESK
   update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
   good "εικονίδιο System Full Upgrade"
-}
-
-setup_timeshift() {
-  command -v timeshift >/dev/null 2>&1 || install_group "Timeshift" timeshift || return 1
-  local uuid fs src parent="" old=""
-  uuid=$(findmnt -no UUID /); fs=$(findmnt -no FSTYPE /); src=$(findmnt -no SOURCE /)
-  [[ -n "$uuid" && "$fs" == "ext4" ]] || { skip "Timeshift (το / δεν είναι ext4, ρύθμισέ το από το GUI)"; return 1; }
-  [[ "$src" == /dev/mapper/* ]] && parent=$(sudo lsblk -nrso UUID,FSTYPE "$src" | awk '$2=="crypto_LUKS"{print $1; exit}')
-  [[ -f /etc/timeshift/timeshift.json ]] && old=$(sudo python3 -c 'import json;print(json.load(open("/etc/timeshift/timeshift.json")).get("backup_device_uuid",""))' 2>/dev/null)
-  if [[ -n "$old" && "$old" != "$uuid" ]]; then
-    note "Timeshift: είναι ήδη ρυθμισμένο σε άλλο δίσκο, δεν το άλλαξα. Έλεγξε από το GUI ότι εξαιρείται το /var/lib/libvirt/images/**"
-  else
-    write_json /etc/timeshift/timeshift.json <<JSON
-{
-  "backup_device_uuid": "$uuid",
-  "parent_device_uuid": "$parent",
-  "do_first_run": "false",
-  "btrfs_mode": "false",
-  "include_btrfs_home_for_backup": "false",
-  "include_btrfs_home_for_restore": "false",
-  "stop_cron_emails": "true",
-  "schedule_monthly": "true",
-  "schedule_weekly": "true",
-  "schedule_daily": "false",
-  "schedule_hourly": "false",
-  "schedule_boot": "false",
-  "count_monthly": "2",
-  "count_weekly": "2",
-  "count_daily": "5",
-  "count_hourly": "6",
-  "count_boot": "5",
-  "exclude": [ "/var/lib/libvirt/images/**" ],
-  "exclude-apps": []
-}
-JSON
-  fi
-  write_file /etc/cron.d/timeshift-hourly <<'CRON'
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-MAILTO=""
-
-0 * * * * root timeshift --check --scripted
-CRON
-  sudo chmod 644 /etc/cron.d/timeshift-hourly
-  good "Timeshift ρυθμίστηκε"
-  note "Timeshift: τα snapshots είναι στον ΙΔΙΟ δίσκο. Δεν αντικαθιστούν backup των αρχείων σου και των VMs σε εξωτερικό δίσκο."
 }
 
 setup_login_upgrade() {
@@ -709,6 +662,26 @@ phase_nvidia() {
   note "NVIDIA: μετά το reboot έλεγξε με  nvidia-smi  ότι φορτώθηκε ο driver. Αν δεν φορτώσει, το σύστημα πέφτει σε βασική οθόνη (framebuffer) και δουλεύει, αλλά χωρίς επιτάχυνση."
 }
 
+# ============================== ΣΥΝΤΟΜΕΥΣΕΙΣ ================================
+setup_shortcuts() {
+  hdr "ΣΥΝΤΟΜΕΥΣΕΙΣ ΕΠΙΦΑΝΕΙΑΣ ΕΡΓΑΣΙΑΣ"
+  local desk app src dst
+  desk=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
+  mkdir -p "$desk"
+  for app in google-chrome.desktop org.keepassxc.KeePassXC.desktop; do
+    # Προτιμάται ο δικός σου launcher (Chrome με --password-store=basic)
+    src="$HOME/.local/share/applications/$app"
+    [[ -f "$src" ]] || src="/usr/share/applications/$app"
+    if [[ ! -f "$src" ]]; then skip "συντόμευση $app (η εφαρμογή δεν βρέθηκε)"; continue; fi
+    dst="$desk/$app"
+    cp "$src" "$dst" && chmod +x "$dst"
+    # Το XFCE θεωρεί τον launcher έμπιστο (χωρίς προειδοποίηση στο πρώτο άνοιγμα)
+    gio set -t string "$dst" metadata::xfce-exe-checksum "$(sha256sum "$dst" | awk '{print $1}')" 2>/dev/null \
+      || note "Συντόμευση $app: στο πρώτο άνοιγμα πάτα 'Mark Secure And Launch'."
+    good "συντόμευση: $dst"
+  done
+}
+
 # ============================== 6) PRIVACY ==================================
 phase_privacy() {
   hdr "6) PRIVACY"
@@ -737,34 +710,8 @@ CONF
   purge_group "Τηλεμετρία" popularity-contest whoopsie whoopsie-preferences ubuntu-report ubuntu-insights
 
   # Policies browsers
-  if command -v firefox >/dev/null 2>&1; then
-    local san="false"
-    [[ "$CLEAR_ON_EXIT" == "yes" ]] && san='{ "Cache": true, "Cookies": true, "FormData": true, "History": true, "Sessions": true }'
-    write_json /etc/firefox/policies/policies.json <<JSON
-{
-  "policies": {
-    "DisableTelemetry": true,
-    "DisableFirefoxStudies": true,
-    "DisableFirefoxAccounts": true,
-    "DisableAppUpdate": true,
-    "CaptivePortal": false,
-    "DisableFormHistory": true,
-    "PasswordManagerEnabled": false,
-    "OfferToSaveLogins": false,
-    "AutofillCreditCardEnabled": false,
-    "AutofillAddressEnabled": false,
-    "HttpsOnlyMode": "force_enabled",
-    "SanitizeOnShutdown": $san,
-    "FirefoxHome": { "SponsoredTopSites": false, "SponsoredPocket": false, "Pocket": false },
-    "FirefoxSuggest": { "WebSuggestions": false, "SponsoredSuggestions": false, "ImproveSuggest": false },
-    "ExtensionSettings": {
-      "uBlock0@raymondhill.net": { "installation_mode": "force_installed", "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi" },
-      "keepassxc-browser@keepassxc.org": { "installation_mode": "force_installed", "install_url": "https://addons.mozilla.org/firefox/downloads/latest/keepassxc-browser/latest.xpi" }
-    }
-  }
-}
-JSON
-  fi
+  # Firefox: χωρίς policies (σβήνεται και ό,τι έγραψε παλιότερη εκτέλεση)
+  sudo rm -f /etc/firefox/policies/policies.json
   if command -v google-chrome >/dev/null 2>&1; then
     write_json /etc/opt/chrome/policies/managed/privacy.json <<'JSON'
 {
@@ -995,7 +942,6 @@ CONF
   [[ -d /etc/sudoers.d ]] && sudo chmod 750 /etc/sudoers.d
   good "δικαιώματα cron/sudoers.d"
 
-  [[ "$CONFIGURE_TIMESHIFT" == "yes" ]] && setup_timeshift
   [[ "$INSTALL_UPGRADE_BUTTON" == "yes" ]] && setup_upgrade_button
   [[ "$AUTO_LOGIN_FULL_UPGRADE" == "yes" && "$INSTALL_UPGRADE_BUTTON" == "yes" ]] && setup_login_upgrade
 }
@@ -1036,18 +982,6 @@ run_audit() {  # run_audit <δευτερόλεπτα παρακολούθηση�
   say "  [INFO] Εκκρεμή updates: $(apt-get -s upgrade 2>/dev/null | grep -c '^Inst')"
   say "  [INFO] Κρυπτογραφημένα volumes (LUKS): $(lsblk -no TYPE 2>/dev/null | grep -c '^crypt$')"
   say "  [INFO] Αρχεία SUID:"; sudo find / -xdev -perm -4000 -type f 2>/dev/null | sort | sed 's/^/        /'
-
-  if [[ "$CONFIGURE_TIMESHIFT" == "yes" ]]; then
-    sudo python3 - "$(findmnt -no UUID /)" <<'PY' 2>/dev/null
-import json,sys
-c=json.load(open('/etc/timeshift/timeshift.json'))
-ok=(c.get('backup_device_uuid')==sys.argv[1] and 'true' in (c.get('schedule_weekly'),c.get('schedule_monthly'))
-    and '/var/lib/libvirt/images/**' in c.get('exclude',[]))
-sys.exit(0 if ok else 1)
-PY
-    res "Timeshift: σωστός δίσκος, πρόγραμμα, εξαίρεση VMs" $?
-    [[ -f /etc/cron.d/timeshift-hourly ]]; res "Timeshift: υπάρχει το cron job" $?
-  fi
   if [[ "$AUTO_LOGIN_FULL_UPGRADE" == "yes" && "$INSTALL_UPGRADE_BUTTON" == "yes" ]]; then
     systemctl --user is-enabled --quiet safe-full-upgrade.timer; res "Full upgrade στο login ενεργό" $?
     sudo -n -l /usr/local/sbin/safe-full-upgrade >/dev/null 2>&1; res "Upgrade χωρίς κωδικό" $?
@@ -1057,7 +991,7 @@ PY
   grep -lE '^Categories=.*(AudioVideo|Audio|Video)' /usr/share/applications/*.desktop 2>/dev/null | sed 's/^/        /'
 
   say; say "--- Ανθεκτικότητα"
-  for X in zip unzip 7z unrar xenity zenity notify-send; do command -v "$X" >/dev/null 2>&1; res "Υπάρχει το $X (scripts / αποσυμπίεση)" $?; done
+  for X in zip unzip 7z xenity zenity notify-send; do command -v "$X" >/dev/null 2>&1; res "Υπάρχει το $X (scripts / αποσυμπίεση)" $?; done
   [[ $(systemctl --failed --no-legend | wc -l) -eq 0 ]]; res "Καμία αποτυχημένη υπηρεσία" $?
   X=$(sudo dpkg --audit 2>&1); [[ -z "$X" ]];             res "dpkg --audit καθαρό" $?
   sudo apt-get check >/dev/null 2>&1;                      res "apt-get check καθαρό" $?
@@ -1077,7 +1011,7 @@ PY
 
   say; say "--- Ιδιωτικότητα"
   local f
-  for f in /etc/firefox/policies/policies.json /etc/opt/chrome/policies/managed/privacy.json; do
+  for f in /etc/opt/chrome/policies/managed/privacy.json; do
     [[ -s "$f" ]]; res "Policy υπάρχει: $f" $?
   done
   X=$(NetworkManager --print-config 2>/dev/null | sed -n '/^\[connectivity\]/,/^$/p'); grep -q 'enabled=false' <<<"$X"; res "NetworkManager connectivity check κλειστό" $?
@@ -1153,6 +1087,7 @@ main() {
   phase_repos
   phase_upgrade
   phase_apps
+  setup_shortcuts
   phase_nvidia
   phase_privacy
   phase_hardening
