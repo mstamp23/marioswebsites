@@ -33,7 +33,7 @@ DISABLE_IPV6="yes"              # το loopback ::1 μένει πάντα ενε
 ENABLE_UNATTENDED="yes"         # αυτόματα security updates (μόνο Ubuntu security)
 DISABLE_FWUPD_REFRESH="no"      # "yes" αν ΔΕΝ θες firmware updates από LVFS
 VM_ISOLATION="yes"              # "yes" => ξεχωριστό NAT δίκτυο ανά VM + vmguard (κόβει VM→host/LAN/VM). "no" => κανένας κανόνας VM
-VM_NETS=(torrent bank1 bank2 bank3 bank4)   # ένα δίκτυο ανά VM: vm-<όνομα> σε virbr1.. και 192.168.101.0/24..
+VM_NETS=()                       # κενό: κάθε δίκτυο φτιάχνεται μαζί με το VM του
 INSTALL_UPGRADE_BUTTON="yes"    # εικονίδιο "System Full Upgrade" χωρίς κωδικό
 CONFIGURE_TIMESHIFT="yes"       # snapshots συστήματος: 2 εβδομαδιαία + 2 μηνιαία (χωρίς home και δίσκους VMs)
 AUTO_MONTHLY_FULL_UPGRADE="yes" # αθόρυβο full-upgrade μία φορά τον μήνα (θέλει INSTALL_UPGRADE_BUTTON="yes")
